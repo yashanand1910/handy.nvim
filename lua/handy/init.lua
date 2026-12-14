@@ -2,6 +2,7 @@
 -- Your Claude Code sessions in nvim. agentd runs them (one host per session); this is a
 -- window onto them, like the Handy app: the same chats, live, on any machine.
 --
+-- Keys (set in keybinds.lua, after the leader):
 --   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
 --   <leader>an   new chat where you're editing (visual: about the selection)
 --   <leader>al   every session on every machine
@@ -162,22 +163,6 @@ function M.setup()
 			return vim.tbl_keys(commands)
 		end,
 	})
-	local map = function(mode, lhs, fn, desc)
-		vim.keymap.set(mode, lhs, fn, { desc = desc })
-	end
-	map("n", "<leader>aa", M.toggle, "Handy chat")
-	map("v", "<leader>aa", function()
-		M.ask_selection(false)
-	end, "Handy: ask about the selection")
-	map("n", "<leader>an", M.new, "Handy: new chat here")
-	map("v", "<leader>an", function()
-		M.ask_selection(true)
-	end, "Handy: new chat about the selection")
-	map("n", "<leader>al", M.pick, "Handy: sessions")
-	map("n", "<leader>am", M.model, "Handy: model")
-	map("n", "<leader>ab", M.add_file, "Handy: add this file")
-	map("n", "<leader>ad", M.add_diagnostics, "Handy: add diagnostics")
-	map("n", "<leader>ax", chat.stop, "Handy: stop")
 end
 
 return M
