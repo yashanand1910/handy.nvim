@@ -83,7 +83,7 @@ function M.sessions(dir, on_choice)
 					end
 					local title = (i.title or i.prompt or ""):gsub("\n", " ")
 					return string.format("%s %-50s  %s · %s · %s%s", icons[i.status] or "○", title:sub(1, 50), where,
-						i.model or "?", age(i.updated), i.frontend == "nvim" and " · avante" or "")
+						i.model or "?", age(i.updated), i.frontend == "terminal" and " · terminal" or "")
 				end,
 			}, function(i)
 				on_choice(i.new and { machine = i.machine, dir = i.dir }

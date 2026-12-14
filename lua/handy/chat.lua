@@ -46,7 +46,7 @@ function M.model()
 end
 
 -- The markdown query's conceal_lines makes every edit reparse all injections once per row
--- (quadratic): long chats would freeze while a reply streams in. Same fix as Avante.lua.
+-- (quadratic): long chats would freeze while a reply streams in.
 local function no_conceal_lines(buf)
 	vim.schedule(function()
 		local hl = vim.treesitter.highlighter.active[buf]
