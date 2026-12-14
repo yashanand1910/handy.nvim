@@ -26,6 +26,7 @@ local S = {
 	agent = nil, -- the session as its machine reports it (status, model, queue...)
 	asked = nil, -- the permission prompt already put to you
 	chosen = nil, -- { id, name } of the model you switched to, named before its first reply
+	unzoom = nil, -- the layout to go back to while the pane is zoomed
 }
 
 local function valid(win)
@@ -152,7 +153,22 @@ function M.close()
 			vim.api.nvim_win_close(w, true)
 		end
 	end
-	S.chat_win, S.input_win = nil, nil
+	S.chat_win, S.input_win, S.unzoom = nil, nil, nil
+end
+
+-- The pane to the full width of the screen, and back: <C-l> from the code moves into the
+-- pane, and <C-l> again in it zooms it
+function M.zoom()
+	if not valid(S.chat_win) then
+		return
+	end
+	if S.unzoom then
+		vim.cmd(S.unzoom)
+		S.unzoom = nil
+	else
+		S.unzoom = vim.fn.winrestcmd()
+		vim.api.nvim_win_set_width(S.chat_win, vim.o.columns)
+	end
 end
 
 -- --- the transcript ---
@@ -563,6 +579,7 @@ function M.keys(buf)
 		end, "Send")
 	end
 	map("n", "<C-c>", M.stop, "Stop the turn")
+	map({ "n", "i" }, "<C-l>", M.zoom, "Zoom the pane (again: back)")
 	map("n", "q", M.close, "Close the chat (the session keeps running)")
 end
 
