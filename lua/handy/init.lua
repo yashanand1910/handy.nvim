@@ -9,6 +9,7 @@
 --   <leader>am   the chat's model, from the next turn
 --   <leader>ab   add this file to the message      <leader>ad   add this file's diagnostics
 --   <leader>ax   stop the turn
+--   <leader>ar   review the last turn's edits (<leader>aR: the whole session's), and undo them
 --
 -- In the chat: <CR> (or <C-s> while typing) sends, <C-c> stops, q closes the pane (the
 -- session keeps running). :Handy open <id> [machine] opens a session by id (the app's Jump in).
@@ -147,6 +148,12 @@ local commands = {
 	stop = chat.stop,
 	retry = chat.retry,
 	close = chat.close,
+	review = function(args)
+		require("handy.review").open(args[2] == "session" and "session" or "turn")
+	end,
+	undo = function()
+		require("handy.review").undo_all()
+	end,
 }
 
 function M.setup()
