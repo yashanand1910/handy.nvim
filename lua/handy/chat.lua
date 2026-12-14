@@ -314,6 +314,7 @@ function M.winbar()
 		.. doing
 		.. "%="
 		.. esc(model)
+		.. ((a.effort and a.effort ~= "") and (" · " .. a.effort) or "")
 		.. (s.machine ~= api.here and (" · " .. esc(s.machine)) or "")
 		.. " "
 end
@@ -520,6 +521,19 @@ function M.set_model(model, name)
 		end
 		M.winbar()
 	end)
+end
+
+--- set_effort(level): how hard it thinks from the next request, for any model
+function M.set_effort(level)
+	local s = S.session
+	if not (s and s.id) then
+		return vim.notify("handy: send the first message, then set its effort", vim.log.levels.WARN)
+	end
+	api.request(s.machine, "POST", "/effort", { ID = s.id, Effort = level }, notify_err("effort"))
+end
+
+function M.effort()
+	return S.agent and S.agent.effort
 end
 
 --- insert(text): add to the input (context from the editor), and go there to write

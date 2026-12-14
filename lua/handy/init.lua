@@ -6,7 +6,7 @@
 --   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
 --   <leader>an   new chat where you're editing (visual: about the selection)
 --   <leader>al   every session on every machine
---   <leader>am   the chat's model, from the next turn
+--   <leader>am   the chat's model, from the next turn     <leader>ae   its effort (any model)
 --   <leader>ab   add this file to the message      <leader>ad   add this file's diagnostics
 --   <leader>ax   stop the turn
 --   <leader>ar   review the last turn's edits (<leader>aR: the whole session's), and undo them
@@ -58,6 +58,20 @@ function M.toggle()
 		return chat.open(chat.last)
 	end
 	M.pick()
+end
+
+function M.effort()
+	local cur = chat.effort()
+	pick.select({ "low", "medium", "high", "xhigh", "max" }, {
+		prompt = "Effort from the next turn (any model)",
+		format_item = function(e)
+			return (e == cur and "✓ " or "  ") .. e
+		end,
+	}, function(e)
+		if e then
+			chat.set_effort(e)
+		end
+	end)
 end
 
 function M.model()
@@ -145,6 +159,9 @@ local commands = {
 	end,
 	pick = M.pick,
 	model = M.model,
+	effort = function()
+		M.effort()
+	end,
 	stop = chat.stop,
 	retry = chat.retry,
 	close = chat.close,
