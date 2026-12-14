@@ -1,0 +1,134 @@
+--[[ handy/pick.lua
+-- Pickers: every session on every machine, and every model.
+--]]
+
+local api = require("handy.api")
+
+local M = {}
+
+--- select(items, { prompt, format_item }, on_choice): Telescope, in the order given
+function M.select(items, opts, on_choice)
+	local ok = pcall(require, "telescope.pickers")
+	if not ok then
+		return vim.ui.select(items, opts, on_choice)
+	end
+	local pickers, finders = require("telescope.pickers"), require("telescope.finders")
+	local conf, actions, state = require("telescope.config").values, require("telescope.actions"), require("telescope.actions.state")
+	pickers
+		.new(require("telescope.themes").get_dropdown({ layout_config = { width = 0.8, height = 0.6 } }), {
+			prompt_title = opts.prompt,
+			finder = finders.new_table({
+				results = items,
+				entry_maker = function(item)
+					local text = opts.format_item(item)
+					return { value = item, display = text, ordinal = text }
+				end,
+			}),
+			sorter = conf.generic_sorter({}),
+			attach_mappings = function(bufnr)
+				actions.select_default:replace(function()
+					local e = state.get_selected_entry()
+					actions.close(bufnr)
+					if e then
+						on_choice(e.value)
+					end
+				end)
+				return true
+			end,
+		})
+		:find()
+end
+
+local function age(t)
+	local d = os.time() - (t or 0)
+	if d < 3600 then
+		return math.max(1, math.floor(d / 60)) .. "m"
+	elseif d < 86400 then
+		return math.floor(d / 3600) .. "h"
+	end
+	return math.floor(d / 86400) .. "d"
+end
+
+local icons = { working = "●", waiting = "◆", idle = "○" }
+
+--- sessions(dir, on_choice(session)): a new chat in dir, then every session on every
+-- online machine, newest first
+function M.sessions(dir, on_choice)
+	api.request(nil, "GET", "/machines", nil, function(err, machines)
+		local names = { api.here }
+		for _, m in ipairs(err and {} or machines or {}) do
+			if m.online and m.name ~= api.here then
+				table.insert(names, m.name)
+			end
+		end
+		local items, left = {}, #names
+		local function done()
+			left = left - 1
+			if left > 0 then
+				return
+			end
+			table.sort(items, function(a, b)
+				return (a.updated or 0) > (b.updated or 0)
+			end)
+			table.insert(items, 1, { new = true, machine = api.here, dir = dir })
+			M.select(items, {
+				prompt = "Sessions",
+				format_item = function(i)
+					if i.new then
+						return "+ New chat in " .. vim.fn.fnamemodify(i.dir, ":~")
+					end
+					local where = vim.fn.fnamemodify(i.cwd or "", ":t")
+					if i.machine ~= api.here then
+						where = i.machine .. ":" .. where
+					end
+					local title = (i.title or i.prompt or ""):gsub("\n", " ")
+					return string.format("%s %-50s  %s · %s · %s%s", icons[i.status] or "○", title:sub(1, 50), where,
+						i.model or "?", age(i.updated), i.frontend == "nvim" and " · avante" or "")
+				end,
+			}, function(i)
+				on_choice(i.new and { machine = i.machine, dir = i.dir }
+					or { machine = i.machine, id = i.id, dir = i.cwd })
+			end)
+		end
+		for _, name in ipairs(names) do
+			api.request(name, "GET", "/state", nil, function(e, st)
+				for _, a in ipairs(e and {} or (st and st.sessions) or {}) do
+					a.machine = name
+					table.insert(items, a)
+				end
+				done()
+			end)
+		end
+	end)
+end
+
+--- models(machine, current, on_choice(id, name)): your plans' models first, then the rest, each
+-- with its Intelligence score and price (agentd /catalog ranks them)
+function M.models(machine, current, on_choice)
+	api.request(machine, "GET", "/catalog", nil, function(err, cat)
+		if err then
+			return vim.notify("handy: models: " .. err, vim.log.levels.ERROR)
+		end
+		local plan, rest = {}, {}
+		for _, m in ipairs(cat.models or {}) do
+			table.insert(m.plan ~= "openrouter" and plan or rest, m)
+		end
+		local items = { { id = "default", name = "Default", lab = "", plan = "claude" } }
+		vim.list_extend(items, plan)
+		vim.list_extend(items, rest)
+		M.select(items, {
+			prompt = "Model for the next turn",
+			format_item = function(m)
+				local score = m.scores and m.scores.intelligence
+				local payer = ({ claude = "Claude plan", chatgpt = "ChatGPT plan" })[m.plan]
+					or (m["in"] and string.format("$%g/$%g per M", m["in"], m["out"] or 0) or "OpenRouter")
+				return string.format("%s %-34s %-12s %s  %s", m.id == current and "✓" or " ", m.name, m.lab or "",
+					score and string.format("Intelligence %-5g", score) or string.rep(" ", 18), payer)
+			end,
+		}, function(m)
+			on_choice(m.id, m.name)
+		end)
+	end)
+end
+
+return M

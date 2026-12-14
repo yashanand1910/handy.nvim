@@ -1,0 +1,183 @@
+--[[ handy.nvim
+-- Your Claude Code sessions in nvim. agentd runs them (one host per session); this is a
+-- window onto them, like the Handy app: the same chats, live, on any machine.
+--
+--   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
+--   <leader>an   new chat where you're editing (visual: about the selection)
+--   <leader>al   every session on every machine
+--   <leader>am   the chat's model, from the next turn
+--   <leader>ab   add this file to the message      <leader>ad   add this file's diagnostics
+--   <leader>ax   stop the turn
+--
+-- In the chat: <CR> (or <C-s> while typing) sends, <C-c> stops, q closes the pane (the
+-- session keeps running). :Handy open <id> [machine] opens a session by id (the app's Jump in).
+--]]
+
+local api = require("handy.api")
+local chat = require("handy.chat")
+local pick = require("handy.pick")
+
+local M = {}
+
+-- Where you're editing: the current file's git root, else nvim's directory
+local function here()
+	local file = vim.api.nvim_buf_get_name(0)
+	local start = (file ~= "" and not file:match("^%a+://")) and vim.fs.dirname(file) or vim.fn.getcwd()
+	local root = vim.fs.root(start, ".git")
+	return root or vim.fn.getcwd()
+end
+
+-- A file's path as the session sees it: relative to its directory when inside it
+local function rel(path, dir)
+	if dir and vim.startswith(path, dir .. "/") then
+		return path:sub(#dir + 2)
+	end
+	return vim.fn.fnamemodify(path, ":~")
+end
+
+function M.new(dir)
+	chat.open({ machine = api.here, dir = dir or here() })
+end
+
+function M.open(id, machine)
+	chat.open({ machine = machine or api.here, id = id })
+end
+
+function M.pick()
+	pick.sessions(here(), chat.open)
+end
+
+-- Open the pane on the chat you had last, else pick one; close it if it's open
+function M.toggle()
+	if chat.is_open() then
+		return chat.close()
+	end
+	if chat.last then
+		return chat.open(chat.last)
+	end
+	M.pick()
+end
+
+function M.model()
+	local s = chat.session()
+	if not s then
+		return vim.notify("handy: open a chat first", vim.log.levels.WARN)
+	end
+	pick.models(s.machine, chat.model(), chat.set_model)
+end
+
+-- Make sure a chat is open (the last one, or a new one here), then run f
+local function with_chat(f, fresh)
+	if fresh or not (chat.is_open() or chat.last) then
+		M.new()
+	elseif not chat.is_open() then
+		chat.open(chat.last)
+	end
+	f()
+end
+
+-- The visual selection, as a reference the session can read: path, lines, and the code
+local function selection()
+	local file = vim.api.nvim_buf_get_name(0)
+	local a, b = vim.fn.line("v"), vim.fn.line(".")
+	if a > b then
+		a, b = b, a
+	end
+	local lines = vim.api.nvim_buf_get_lines(0, a - 1, b, false)
+	local ft = vim.bo.filetype
+	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
+	return function()
+		local s = chat.session()
+		local where = file ~= "" and string.format("`%s` lines %d-%d:", rel(file, s and s.dir), a, b)
+			or string.format("Lines %d-%d:", a, b)
+		return where .. "\n```" .. ft .. "\n" .. table.concat(lines, "\n") .. "\n```\n"
+	end
+end
+
+function M.ask_selection(fresh)
+	local text = selection()
+	with_chat(function()
+		chat.insert(text())
+		vim.cmd("startinsert!")
+	end, fresh)
+end
+
+function M.add_file()
+	local file = vim.api.nvim_buf_get_name(0)
+	if file == "" then
+		return
+	end
+	with_chat(function()
+		local s = chat.session()
+		chat.insert("`" .. rel(file, s and s.dir) .. "` ")
+	end)
+end
+
+function M.add_diagnostics()
+	local file = vim.api.nvim_buf_get_name(0)
+	local diags = vim.diagnostic.get(0)
+	if #diags == 0 then
+		return vim.notify("handy: no diagnostics here")
+	end
+	with_chat(function()
+		local s = chat.session()
+		local out = { "Diagnostics in `" .. rel(file, s and s.dir) .. "`:" }
+		for _, d in ipairs(diags) do
+			local sev = vim.diagnostic.severity[d.severity] or "?"
+			table.insert(out, string.format("- line %d (%s): %s", d.lnum + 1, sev:lower(), d.message:gsub("\n", " ")))
+		end
+		chat.insert(table.concat(out, "\n") .. "\n")
+	end)
+end
+
+local commands = {
+	open = function(args)
+		if args[2] then
+			M.open(args[2], args[3])
+		else
+			M.toggle()
+		end
+	end,
+	new = function()
+		M.new()
+	end,
+	pick = M.pick,
+	model = M.model,
+	stop = chat.stop,
+	retry = chat.retry,
+	close = chat.close,
+}
+
+function M.setup()
+	vim.treesitter.language.register("markdown", "handy")
+	vim.api.nvim_create_user_command("Handy", function(o)
+		local f = commands[o.fargs[1] or "open"]
+		if not f then
+			return vim.notify("handy: unknown command " .. o.fargs[1], vim.log.levels.ERROR)
+		end
+		f(o.fargs)
+	end, {
+		nargs = "*",
+		complete = function()
+			return vim.tbl_keys(commands)
+		end,
+	})
+	local map = function(mode, lhs, fn, desc)
+		vim.keymap.set(mode, lhs, fn, { desc = desc })
+	end
+	map("n", "<leader>aa", M.toggle, "Handy chat")
+	map("v", "<leader>aa", function()
+		M.ask_selection(false)
+	end, "Handy: ask about the selection")
+	map("n", "<leader>an", M.new, "Handy: new chat here")
+	map("v", "<leader>an", function()
+		M.ask_selection(true)
+	end, "Handy: new chat about the selection")
+	map("n", "<leader>al", M.pick, "Handy: sessions")
+	map("n", "<leader>am", M.model, "Handy: model")
+	map("n", "<leader>ab", M.add_file, "Handy: add this file")
+	map("n", "<leader>ad", M.add_diagnostics, "Handy: add diagnostics")
+	map("n", "<leader>ax", chat.stop, "Handy: stop")
+end
+
+return M
