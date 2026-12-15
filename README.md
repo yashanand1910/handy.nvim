@@ -50,7 +50,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 Or call it yourself: `require("handy").setup({ keys = true })`.
 
 Then run `:checkhealth handy`. It checks agentd and lists anything left to set up (push
-notifications, other machines, models), each with the command that sets it up.
+notifications, other machines, GitHub), each with the command that sets it up.
 
 ## Options
 
@@ -72,7 +72,7 @@ Other machines are found through this machine's agentd (`/machines`): nothing to
 | `:Handy pick` | Every session on every machine |
 | `:Handy model` / `:Handy effort` | Model and effort from the next turn |
 | `:Handy stop` / `:Handy retry` | Stop the turn / resend what didn't arrive |
-| `:Handy review [session]` / `:Handy undo` | Review the last turn's (or session's) edits / undo them |
+| `:Handy review` / `:Handy review session` / `:Handy undo` | Review the last turn's edits, or the whole session's / undo them |
 | `:Handy close` | Close the pane; the session keeps running |
 
 ## Keys

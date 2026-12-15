@@ -24,7 +24,7 @@ the Handy app on iPhone or iPad, and come back to the same chat.
 2. REQUIREMENTS                                          *handy-requirements*
 
 - Neovim 0.10 or newer, and curl
-- agentd on this machine, with Claude Code logged in. Install it with Go: >sh
+- agentd on this machine, with Claude Code logged in. Install it: >sh
     curl -fsSL https://handy.yashanand.dev/install | sh
 <
 - Optional: Telescope for the pickers (otherwise |vim.ui.select()|)
@@ -59,8 +59,8 @@ require("handy").setup({opts})
 :Handy effort               Its effort (low to max), for any model.
 :Handy stop                 Stop the turn.
 :Handy retry                Resend messages that didn't arrive.
-:Handy review [session]     Review the last turn's (or the whole session's)
-                            edits. See |handy-review|.
+:Handy review [session]     Review the last turn's edits, or with the word
+                            "session" the whole session's. See |handy-review|.
 :Handy undo                 Undo everything in the review, after asking.
 :Handy close                Close the pane. The session keeps running.
 
@@ -110,7 +110,7 @@ Only sessions on this machine can be reviewed.
 7. HEALTH                                                      *handy-health*
 
 :checkhealth handy checks Neovim, curl, the token and agentd, then lists what
-agentd suggests setting up (push notifications, other machines, models...),
+agentd suggests setting up (push notifications, other machines, GitHub...),
 each with the command that sets it up.
 
 ==============================================================================
