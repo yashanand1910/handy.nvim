@@ -32,10 +32,10 @@ Coming soon (`assets/`).
 - Optional: [Telescope](https://github.com/nvim-telescope/telescope.nvim) for the pickers
   (otherwise `vim.ui.select`)
 
-Install agentd (it needs Go):
+Install agentd (Linux; it installs itself as a user service):
 
 ```sh
-go install github.com/yashanand1910/handy/agentd@latest && agentd setup
+curl -fsSL https://handy.yashanand.dev/install | sh
 ```
 
 ## Install
