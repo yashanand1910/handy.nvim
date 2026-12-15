@@ -11,9 +11,9 @@ local function read(path)
 	if not f then
 		return nil
 	end
-	local s = f:read("*a")
+	local s = vim.trim(f:read("*a") or "")
 	f:close()
-	return vim.trim(s)
+	return s ~= "" and s or nil
 end
 
 local conf = vim.env.HOME .. "/.config/agentd/"
@@ -38,15 +38,20 @@ local json_opts = { luanil = { object = true, array = true } }
 local urls = {}
 
 local function hint(msg)
-	vim.notify("handy: " .. msg .. " (see :checkhealth handy)", vim.log.levels.ERROR)
+	if M.warned ~= msg then -- both streams retry the same failure
+		M.warned = msg
+		vim.notify("handy: " .. msg .. " (see :checkhealth handy)", vim.log.levels.ERROR)
+	end
 end
 
 local function ready()
+	M.token = M.token or read(M.token_file)
 	if M.token then
 		return true
 	end
-	hint("no agentd token in " .. M.token_file)
-	return false
+	local err = "no agentd token in " .. M.token_file
+	hint(err)
+	return false, err
 end
 
 -- with_base(machine, cb(base|nil)): this machine's url, else the machine's from /machines
@@ -64,8 +69,9 @@ end
 
 --- request(machine, method, path, body|nil, cb(err, data))
 function M.request(machine, method, path, body, cb)
-	if not ready() then
-		return
+	local ok, err = ready()
+	if not ok then
+		return cb(err)
 	end
 	with_base(machine, function(base)
 		if not base then
@@ -80,8 +86,7 @@ function M.request(machine, method, path, body, cb)
 		vim.system(args, { stdin = body and vim.json.encode(body) or nil, text = true }, function(r)
 			vim.schedule(function()
 				if r.code ~= 0 then
-					if base == M.url and not M.warned then
-						M.warned = true -- once: every request would say it
+					if base == M.url then
 						hint("agentd isn't answering at " .. M.url)
 					end
 					return cb(vim.trim(r.stderr or "") ~= "" and vim.trim(r.stderr) or "can't reach " .. (machine or M.here))
@@ -113,6 +118,7 @@ end
 -- Server-sent events: agentd's data is one JSON line per event.
 function M.stream(machine, path, on_event, on_exit)
 	if not ready() then
+		on_exit()
 		return nil
 	end
 	-- The url may need a /machines first: the handle kills whatever has started by then
@@ -162,8 +168,13 @@ function M.stream(machine, path, on_event, on_exit)
 					end
 				end
 			end,
-		}, function()
-			vim.schedule(on_exit)
+		}, function(r)
+			vim.schedule(function()
+				if not killed and r.code ~= 0 and base == M.url then
+					hint("agentd isn't answering at " .. M.url)
+				end
+				on_exit()
+			end)
 		end)
 	end)
 	return handle

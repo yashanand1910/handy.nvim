@@ -389,14 +389,21 @@ end
 -- --- streams ---
 
 local function follow_session()
-	local s = S.session
+	-- Reopening the last chat reuses its session, but close() replaces the streams.
+	local s, streams = S.session, S.streams
+	local function active()
+		return S.streams == streams and M.is_open()
+	end
 	local function messages()
+		if not active() then
+			return
+		end
 		local path = "/events?session=" .. s.id .. "&after=" .. (S.after or "")
 		if s.machine == api.here and api.tmux_pane then
 			path = path .. "&pane=" .. vim.uri_encode(api.tmux_pane)
 		end
-		S.streams.messages = api.stream(s.machine, path, function(name, data)
-			if S.session ~= s then
+		streams.messages = api.stream(s.machine, path, function(name, data)
+			if not active() then
 				return
 			end
 			if name == "messages" then
@@ -405,18 +412,21 @@ local function follow_session()
 				M.set_live(data.text)
 			end
 		end, function()
-			if S.session == s and M.is_open() then
+			if active() then
 				vim.defer_fn(messages, 2000) -- dropped: pick up where it left off
 			end
 		end)
 	end
 	local function state()
-		S.streams.state = api.stream(s.machine, "/events", function(name, data)
-			if S.session == s and name == "state" then
+		if not active() then
+			return
+		end
+		streams.state = api.stream(s.machine, "/events", function(name, data)
+			if active() and name == "state" then
 				on_state(data)
 			end
 		end, function()
-			if S.session == s and M.is_open() then
+			if active() then
 				vim.defer_fn(state, 2000)
 			end
 		end)
