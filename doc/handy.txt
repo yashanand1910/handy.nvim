@@ -25,7 +25,7 @@ the Handy app on iPhone or iPad, and come back to the same chat.
 
 - Neovim 0.10 or newer, and curl
 - agentd on this machine, with Claude Code logged in. Install it with Go: >sh
-    go install github.com/yashanand1910/handy/agentd@latest && agentd setup
+    curl -fsSL https://handy.yashanand.dev/install | sh
 <
 - Optional: Telescope for the pickers (otherwise |vim.ui.select()|)
 

@@ -7,7 +7,7 @@ local api = require("handy.api")
 
 local M = {}
 
-local install = "go install github.com/yashanand1910/handy/agentd@latest && agentd setup"
+local install = "curl -fsSL https://handy.yashanand.dev/install | sh"
 
 -- get(path) -> data, err: a request to this machine's agentd, waited for
 local function get(path)
