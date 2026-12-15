@@ -1,0 +1,125 @@
+*handy.txt*  Chat with your coding agents from Neovim
+
+==============================================================================
+CONTENTS                                                        *handy*
+
+  1. Introduction ........................... |handy-intro|
+  2. Requirements ........................... |handy-requirements|
+  3. Setup .................................. |handy-setup|
+  4. Commands ............................... |handy-commands|
+  5. Keys ................................... |handy-keys|
+  6. Review ................................. |handy-review|
+  7. Health ................................. |handy-health|
+  8. The Handy family ....................... |handy-family|
+
+==============================================================================
+1. INTRODUCTION                                                 *handy-intro*
+
+handy.nvim shows your Claude Code sessions in a chat pane beside your code.
+The sessions don't live in Neovim: agentd runs each one in the background,
+so you can close the pane or Neovim, carry on from another machine or from
+the Handy app on iPhone or iPad, and come back to the same chat.
+
+==============================================================================
+2. REQUIREMENTS                                          *handy-requirements*
+
+- Neovim 0.10 or newer, and curl
+- agentd on this machine, with Claude Code logged in. Install it with Go: >sh
+    go install github.com/yashanand1910/handy/agentd@latest && agentd setup
+<
+- Optional: Telescope for the pickers (otherwise |vim.ui.select()|)
+
+==============================================================================
+3. SETUP                                                        *handy-setup*
+
+                                                              *handy.setup()*
+require("handy").setup({opts})
+
+  With lazy.nvim: >lua
+    { "yashanand1910/handy.nvim", opts = { keys = true } }
+<
+  {opts} (all optional):
+    url          This machine's agentd. Default: $HANDY_AGENTD, else
+                 "http://127.0.0.1:7787".
+    token_file   agentd's token. Default: "~/.config/agentd/token".
+    keys         true maps the keys in |handy-keys|. Default: false.
+
+  Other machines come from this machine's agentd (its /machines list), so
+  there's nothing to configure for them.
+
+==============================================================================
+4. COMMANDS                                                  *handy-commands*
+
+:Handy                      Open the chat: the last one, else pick one.
+                            Again: close it.                       *:Handy*
+:Handy open {id} [machine]  Open a session by id.
+:Handy new                  New chat in the git root of the current file.
+:Handy pick                 Every session on every machine, newest first.
+:Handy model                The chat's model, from the next turn.
+:Handy effort               Its effort (low to max), for any model.
+:Handy stop                 Stop the turn.
+:Handy retry                Resend messages that didn't arrive.
+:Handy review [session]     Review the last turn's (or the whole session's)
+                            edits. See |handy-review|.
+:Handy undo                 Undo everything in the review, after asking.
+:Handy close                Close the pane. The session keeps running.
+
+==============================================================================
+5. KEYS                                                          *handy-keys*
+
+Mapped with `keys = true`:
+
+  <leader>aa   Open the chat. Visual mode: ask about the selection.
+  <leader>an   New chat here. Visual mode: about the selection.
+  <leader>al   Sessions on every machine.
+  <leader>am   Model.
+  <leader>ae   Effort.
+  <leader>ab   Add this file to the message.
+  <leader>ad   Add this file's diagnostics to the message.
+  <leader>ax   Stop the turn.
+  <leader>ar   Review the last turn's edits.
+  <leader>aR   Review the session's edits.
+
+In the chat pane:
+
+  <CR>         Send.
+  <C-s>        Send, from insert mode.
+  <C-c>        Stop the turn.
+  <C-l>        Zoom the pane to the full width, and back.
+  q            Close the pane. The session keeps running.
+
+The same functions are in `require("handy")` to map yourself: toggle(),
+new(), pick(), model(), effort(), ask_selection(fresh), add_file(),
+add_diagnostics().
+
+==============================================================================
+6. REVIEW                                                      *handy-review*
+
+A review opens the files the session changed, one at a time, in Neovim's
+diff mode: before on the left, the file now on the right.
+
+  ]c [c        Next / previous change.
+  do           Undo the change under the cursor (then :w).
+  ]f [f        Next / previous file.
+  U            Undo the whole file.
+  q            Close.
+
+Only sessions on this machine can be reviewed.
+
+==============================================================================
+7. HEALTH                                                      *handy-health*
+
+:checkhealth handy checks Neovim, curl, the token and agentd, then lists what
+agentd suggests setting up (push notifications, other machines, models...),
+each with the command that sets it up.
+
+==============================================================================
+8. THE HANDY FAMILY                                            *handy-family*
+
+- Handy, for iPhone and iPad: https://handy.yashanand.dev
+- agentd: https://github.com/yashanand1910/handy (agentd/)
+- handy.nvim: https://github.com/yashanand1910/handy.nvim
+
+License: AGPL-3.0.
+
+ vim:tw=78:ts=8:ft=help:norl:
