@@ -2,7 +2,7 @@
 -- Your Claude Code sessions in nvim. agentd runs them (one host per session); this is a
 -- window onto them, like the Handy app: the same chats, live, on any machine.
 --
--- Keys (set in keybinds.lua, after the leader):
+-- Keys (setup({ keys = true }) sets them; or map the functions yourself):
 --   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
 --   <leader>an   new chat where you're editing (visual: about the selection)
 --   <leader>al   every session on every machine
@@ -173,7 +173,33 @@ local commands = {
 	end,
 }
 
-function M.setup()
+-- The keys setup({ keys = true }) maps
+local keys = {
+	{ "n", "<leader>aa", function() M.toggle() end, "Handy chat" },
+	{ "v", "<leader>aa", function() M.ask_selection(false) end, "Handy: ask about the selection" },
+	{ "n", "<leader>an", function() M.new() end, "Handy: new chat here" },
+	{ "v", "<leader>an", function() M.ask_selection(true) end, "Handy: new chat about the selection" },
+	{ "n", "<leader>al", function() M.pick() end, "Handy: sessions" },
+	{ "n", "<leader>am", function() M.model() end, "Handy: model" },
+	{ "n", "<leader>ae", function() M.effort() end, "Handy: effort" },
+	{ "n", "<leader>ab", function() M.add_file() end, "Handy: add this file" },
+	{ "n", "<leader>ad", function() M.add_diagnostics() end, "Handy: add diagnostics" },
+	{ "n", "<leader>ax", function() chat.stop() end, "Handy: stop" },
+	{ "n", "<leader>ar", function() require("handy.review").open("turn") end, "Handy: review the last turn" },
+	{ "n", "<leader>aR", function() require("handy.review").open("session") end, "Handy: review the session" },
+}
+
+--- setup({ url, token_file, keys }): url is this machine's agentd (default
+-- http://127.0.0.1:7787, or $HANDY_AGENTD), token_file its token (default
+-- ~/.config/agentd/token), keys = true maps the <leader>a keys above
+function M.setup(opts)
+	opts = opts or {}
+	api.configure(opts)
+	if opts.keys then
+		for _, k in ipairs(keys) do
+			vim.keymap.set(k[1], k[2], k[3], { desc = k[4] })
+		end
+	end
 	vim.treesitter.language.register("markdown", "handy")
 	vim.api.nvim_create_user_command("Handy", function(o)
 		local f = commands[o.fargs[1] or "open"]

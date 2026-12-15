@@ -54,10 +54,10 @@ local icons = { working = "●", waiting = "◆", idle = "○" }
 --- sessions(dir, on_choice(session)): a new chat in dir, then every session on every
 -- online machine, newest first
 function M.sessions(dir, on_choice)
-	api.request(nil, "GET", "/machines", nil, function(err, machines)
+	api.machines(function(err, machines)
 		local names = { api.here }
 		for _, m in ipairs(err and {} or machines or {}) do
-			if m.online and m.name ~= api.here then
+			if m.online and (m.url or "") ~= "" and m.name ~= api.here then
 				table.insert(names, m.name)
 			end
 		end

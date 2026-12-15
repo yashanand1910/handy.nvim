@@ -1,7 +1,7 @@
 --[[ handy/api.lua
 -- agentd over HTTP: requests and event streams, on this machine or any other.
--- Every machine's agentd takes the same token; this one listens on 127.0.0.1:7787,
--- the others are reached through their tunnels.
+-- Every machine's agentd takes the same token; this one listens on 127.0.0.1:7787 (or
+-- setup's url), the others are reached at the urls this one's /machines lists.
 --]]
 
 local M = {}
@@ -17,25 +17,49 @@ local function read(path)
 end
 
 local conf = vim.env.HOME .. "/.config/agentd/"
-M.token = read(conf .. "token")
+M.url = vim.env.HANDY_AGENTD or "http://127.0.0.1:7787" -- HANDY_AGENTD: a test agentd
+M.token_file = conf .. "token"
+M.token = read(M.token_file)
 M.here = read(conf .. "name") or vim.fn.hostname()
 M.tmux_pane = vim.env.TMUX_PANE
 
+-- setup's options: url (this machine's agentd), token_file
+function M.configure(opts)
+	M.url = opts.url or M.url
+	if opts.token_file then
+		M.token_file = vim.fn.expand(opts.token_file)
+		M.token = read(M.token_file)
+	end
+end
+
 local json_opts = { luanil = { object = true, array = true } }
 
-function M.base(machine)
-	if machine == nil or machine == M.here then
-		return vim.env.HANDY_AGENTD or "http://127.0.0.1:7787" -- HANDY_AGENTD: a test agentd
-	end
-	return "https://handy-" .. machine .. ".yashanand.dev"
+-- Other machines' urls, from this machine's /machines
+local urls = {}
+
+local function hint(msg)
+	vim.notify("handy: " .. msg .. " (see :checkhealth handy)", vim.log.levels.ERROR)
 end
 
 local function ready()
 	if M.token then
 		return true
 	end
-	vim.notify("handy: no agentd token in " .. conf .. "token", vim.log.levels.ERROR)
+	hint("no agentd token in " .. M.token_file)
 	return false
+end
+
+-- with_base(machine, cb(base|nil)): this machine's url, else the machine's from /machines
+local function with_base(machine, cb)
+	if machine == nil or machine == M.here then
+		return cb(M.url)
+	end
+	if urls[machine] then
+		return cb(urls[machine])
+	end
+	M.machines(function()
+		cb(urls[machine])
+	end)
 end
 
 --- request(machine, method, path, body|nil, cb(err, data))
@@ -43,25 +67,45 @@ function M.request(machine, method, path, body, cb)
 	if not ready() then
 		return
 	end
-	local args = { "curl", "-sS", "--max-time", "30", "-X", method, "-w", "\n%{http_code}",
-		"-H", "Authorization: Bearer " .. M.token }
-	if body then
-		vim.list_extend(args, { "-H", "Content-Type: application/json", "--data-binary", "@-" })
-	end
-	table.insert(args, M.base(machine) .. path)
-	vim.system(args, { stdin = body and vim.json.encode(body) or nil, text = true }, function(r)
-		vim.schedule(function()
-			if r.code ~= 0 then
-				return cb(vim.trim(r.stderr or "") ~= "" and vim.trim(r.stderr) or "can't reach " .. machine)
-			end
-			local text, code = (r.stdout or ""):match("^(.*)\n(%d+)$")
-			code = tonumber(code)
-			if not code or code >= 400 then
-				return cb(vim.trim(text or r.stdout or "request failed"))
-			end
-			local ok, data = pcall(vim.json.decode, text, json_opts)
-			cb(nil, ok and data or text)
+	with_base(machine, function(base)
+		if not base then
+			return cb("no url for " .. machine .. ": it isn't in this agentd's /machines")
+		end
+		local args = { "curl", "-sS", "--max-time", "30", "-X", method, "-w", "\n%{http_code}",
+			"-H", "Authorization: Bearer " .. M.token }
+		if body then
+			vim.list_extend(args, { "-H", "Content-Type: application/json", "--data-binary", "@-" })
+		end
+		table.insert(args, base .. path)
+		vim.system(args, { stdin = body and vim.json.encode(body) or nil, text = true }, function(r)
+			vim.schedule(function()
+				if r.code ~= 0 then
+					if base == M.url and not M.warned then
+						M.warned = true -- once: every request would say it
+						hint("agentd isn't answering at " .. M.url)
+					end
+					return cb(vim.trim(r.stderr or "") ~= "" and vim.trim(r.stderr) or "can't reach " .. (machine or M.here))
+				end
+				local text, code = (r.stdout or ""):match("^(.*)\n(%d+)$")
+				code = tonumber(code)
+				if not code or code >= 400 then
+					return cb(vim.trim(text or r.stdout or "request failed"), nil, code)
+				end
+				local ok, data = pcall(vim.json.decode, text, json_opts)
+				cb(nil, ok and data or text, code)
+			end)
 		end)
+	end)
+end
+
+--- machines(cb(err, list)): every machine this agentd knows ({name, url, online}), and
+-- remembers their urls for requests to them
+function M.machines(cb)
+	M.request(nil, "GET", "/machines", nil, function(err, list)
+		for _, m in ipairs(err and {} or list or {}) do
+			urls[m.name] = (m.url or "") ~= "" and m.url or nil
+		end
+		cb(err, list)
 	end)
 end
 
@@ -71,39 +115,58 @@ function M.stream(machine, path, on_event, on_exit)
 	if not ready() then
 		return nil
 	end
-	local pending, name = "", "message"
-	return vim.system({ "curl", "-sSN", "-H", "Authorization: Bearer " .. M.token, M.base(machine) .. path }, {
-		stdout = function(_, chunk)
-			if not chunk then
-				return
-			end
-			pending = pending .. chunk
-			while true do
-				local i = pending:find("\n", 1, true)
-				if not i then
-					break
-				end
-				local line = pending:sub(1, i - 1):gsub("\r$", "")
-				pending = pending:sub(i + 1)
-				local ev = line:match("^event: (.*)")
-				local data = line:match("^data: (.*)")
-				if ev then
-					name = ev
-				elseif data then
-					local n = name
-					vim.schedule(function()
-						local ok, obj = pcall(vim.json.decode, data, json_opts)
-						if ok then
-							on_event(n, obj)
-						end
-					end)
-					name = "message"
-				end
+	-- The url may need a /machines first: the handle kills whatever has started by then
+	local proc, killed
+	local handle = {
+		kill = function(_, sig)
+			killed = true
+			if proc then
+				proc:kill(sig)
 			end
 		end,
-	}, function()
-		vim.schedule(on_exit)
+	}
+	with_base(machine, function(base)
+		if killed then
+			return
+		end
+		if not base then
+			return on_exit()
+		end
+		local pending, name = "", "message"
+		proc = vim.system({ "curl", "-sSN", "-H", "Authorization: Bearer " .. M.token, base .. path }, {
+			stdout = function(_, chunk)
+				if not chunk then
+					return
+				end
+				pending = pending .. chunk
+				while true do
+					local i = pending:find("\n", 1, true)
+					if not i then
+						break
+					end
+					local line = pending:sub(1, i - 1):gsub("\r$", "")
+					pending = pending:sub(i + 1)
+					local ev = line:match("^event: (.*)")
+					local data = line:match("^data: (.*)")
+					if ev then
+						name = ev
+					elseif data then
+						local n = name
+						vim.schedule(function()
+							local ok, obj = pcall(vim.json.decode, data, json_opts)
+							if ok then
+								on_event(n, obj)
+							end
+						end)
+						name = "message"
+					end
+				end
+			end,
+		}, function()
+			vim.schedule(on_exit)
+		end)
 	end)
+	return handle
 end
 
 return M
