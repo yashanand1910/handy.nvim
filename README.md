@@ -11,9 +11,7 @@ in your editor: [agentd](https://github.com/yashanand1910/handy/tree/main/agentd
 one in the background on your machine, so you can close nvim, keep talking from another
 machine's nvim or from the Handy app on your iPhone or iPad, and come back to the same chat.
 
-## Screenshots
-
-Coming soon (`assets/`).
+![The chat pane beside your code: a session's replies, tool steps and status](assets/chat.png)
 
 ## What it does
 
