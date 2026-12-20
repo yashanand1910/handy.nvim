@@ -4,7 +4,7 @@
 
 <h1 align="center">handy.nvim</h1>
 
-<p align="center">Chat with your coding agents from Neovim. Claude Code sessions, run by agentd, live in a side pane: the same chats on any of your machines.</p>
+<p align="center">Chat with your coding agents beside your code. Walk away and keep them going from your iPhone with the Handy app, then jump straight back into the same chat.</p>
 
 handy.nvim is the Neovim client of [Handy](https://handy.yashanand.dev). Sessions don't live
 in your editor: [agentd](https://github.com/yashanand1910/handy/tree/main/agentd) runs each
@@ -12,6 +12,23 @@ one in the background on your machine, so you can close nvim, keep talking from 
 machine's nvim or from the Handy app on your iPhone or iPad, and come back to the same chat.
 
 ![The chat pane beside your code: a session's replies, tool steps and status](assets/chat.png)
+
+## Take it with you: the Handy app
+
+Step away from your desk and your iPhone becomes the remote for the same sessions: see what
+each one is doing, approve commands and answer questions with a tap, and get a notification
+or a Live Activity when one needs you. Back at a keyboard, **Jump in** opens the session's
+tmux pane in Rootshell, with Neovim and handy.nvim already on that chat.
+
+<p align="center">
+  <a href="https://handy.yashanand.dev"><img src="https://raw.githubusercontent.com/yashanand1910/handy/main/docs/images/list.png" width="30%" alt="Every session on every machine"></a>
+  <a href="https://handy.yashanand.dev"><img src="https://raw.githubusercontent.com/yashanand1910/handy/main/docs/images/asks.png" width="30%" alt="Answering a session's questions with a tap"></a>
+  <a href="https://handy.yashanand.dev"><img src="https://raw.githubusercontent.com/yashanand1910/handy/main/docs/images/chat.png" width="30%" alt="A chat on the phone"></a>
+</p>
+
+<p align="center"><a href="https://handy.yashanand.dev"><img src="https://raw.githubusercontent.com/yashanand1910/handy/main/docs/images/jump-in.png" width="100%" alt="Jump in: from the phone to this same chat in tmux and Neovim"></a></p>
+
+<p align="center"><a href="https://handy.yashanand.dev"><b>See Handy for iPhone and iPad</b></a> · free, App Store coming soon</p>
 
 ## What it does
 
