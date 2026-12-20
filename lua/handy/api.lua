@@ -17,7 +17,7 @@ local function read(path)
 end
 
 local conf = vim.env.HOME .. "/.config/agentd/"
-M.url = vim.env.HANDY_AGENTD or "http://127.0.0.1:7787" -- HANDY_AGENTD: a test agentd
+M.url = (vim.env.HANDY_AGENTD or "http://127.0.0.1:7787"):gsub("/+$", "") -- HANDY_AGENTD: a test agentd
 M.token_file = conf .. "token"
 M.token = read(M.token_file)
 M.here = read(conf .. "name") or vim.fn.hostname()
@@ -25,7 +25,7 @@ M.tmux_pane = vim.env.TMUX_PANE
 
 -- setup's options: url (this machine's agentd), token_file
 function M.configure(opts)
-	M.url = opts.url or M.url
+	M.url = opts.url and opts.url:gsub("/+$", "") or M.url -- "x/" would ask for "x//state"
 	if opts.token_file then
 		M.token_file = vim.fn.expand(opts.token_file)
 		M.token = read(M.token_file)
@@ -41,6 +41,13 @@ local function hint(msg)
 	if M.warned ~= msg then -- both streams retry the same failure
 		M.warned = msg
 		vim.notify("handy: " .. msg .. " (see :checkhealth handy)", vim.log.levels.ERROR)
+	end
+end
+
+-- forget a machine's url after a failed connection: the next try asks /machines again
+local function forget(machine)
+	if machine and machine ~= M.here then
+		urls[machine] = nil
 	end
 end
 
@@ -89,6 +96,7 @@ function M.request(machine, method, path, body, cb)
 					if base == M.url then
 						hint("agentd isn't answering at " .. M.url)
 					end
+					forget(machine)
 					return cb(vim.trim(r.stderr or "") ~= "" and vim.trim(r.stderr) or "can't reach " .. (machine or M.here))
 				end
 				local text, code = (r.stdout or ""):match("^(.*)\n(%d+)$")
@@ -170,8 +178,11 @@ function M.stream(machine, path, on_event, on_exit)
 			end,
 		}, function(r)
 			vim.schedule(function()
-				if not killed and r.code ~= 0 and base == M.url then
-					hint("agentd isn't answering at " .. M.url)
+				if not killed and r.code ~= 0 then
+					if base == M.url then
+						hint("agentd isn't answering at " .. M.url)
+					end
+					forget(machine)
 				end
 				on_exit()
 			end)
