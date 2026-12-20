@@ -4,14 +4,29 @@
 
 <h1 align="center">handy.nvim</h1>
 
-<p align="center">Chat with your coding agents beside your code. Walk away and keep them going from your iPhone with the Handy app, then jump straight back into the same chat.</p>
+<p align="center">A Cursor-style agent pane for Neovim, powered by Claude Code. Use it on its own, or keep the same chats going from your iPhone with the Handy app.</p>
 
-handy.nvim is the Neovim client of [Handy](https://handy.yashanand.dev). Sessions don't live
-in your editor: [agentd](https://github.com/yashanand1910/handy/tree/main/agentd) runs each
-one in the background on your machine, so you can close nvim, keep talking from another
-machine's nvim or from the Handy app on your iPhone or iPad, and come back to the same chat.
+Chat with an agent beside your code, send it a selection or your diagnostics, and review
+its edits file by file. It's all Claude Code underneath, with your skills, hooks, MCP servers
+and `CLAUDE.md`. The one difference from other AI plugins: sessions don't live in your editor.
+A small local service, [agentd](https://github.com/yashanand1910/handy/tree/main/agentd), runs
+each one in the background, so you can close nvim mid-task, reopen it, or open the same chat
+from another machine, and it's still going.
+
+You don't need the app or a phone. The [Handy app](#take-it-with-you-the-handy-app) is an
+optional extra for when you step away.
 
 ![The chat pane beside your code: a session's replies, tool steps and status](assets/chat.png)
+
+## What it does
+
+- **A chat pane** beside your code: replies stream in as they're written, and a permission
+  prompt opens a picker to answer it.
+- **Every session on every machine** in one picker, newest first, with its status, model and age.
+- **Ask about code:** send the visual selection, the current file or its diagnostics.
+- **Review a turn's edits** file by file, and undo them.
+- **Any model, mid-chat:** switch model and effort for the next turn; the history stays.
+  Claude models work out of the box; GPT, Gemini and others through a model gateway.
 
 ## Take it with you: the Handy app
 
@@ -29,15 +44,6 @@ tmux pane in Rootshell, with Neovim and handy.nvim already on that chat.
 <p align="center"><a href="https://handy.yashanand.dev"><img src="https://raw.githubusercontent.com/yashanand1910/handy/main/docs/images/jump-in.png" width="100%" alt="Jump in: from the phone to this same chat in tmux and Neovim"></a></p>
 
 <p align="center"><a href="https://handy.yashanand.dev"><b>See Handy for iPhone and iPad</b></a> · free, App Store coming soon</p>
-
-## What it does
-
-- **A chat pane** beside your code: replies stream in as they're written, and a permission
-  prompt opens a picker to answer it.
-- **Every session on every machine** in one picker, newest first, with its status, model and age.
-- **Ask about code:** send the visual selection, the current file or its diagnostics.
-- **Review a turn's edits** file by file, and undo them.
-- **Any model, mid-chat:** switch model and effort for the next turn; the history stays.
 
 ## Requirements
 
@@ -110,6 +116,21 @@ In the chat: `<CR>` sends (`<C-s>` from insert mode), `<C-c>` stops, `<C-l>` zoo
 `q` closes it.
 
 Full reference: `:help handy`.
+
+## Compared with other plugins
+
+[avante.nvim](https://github.com/yetone/avante.nvim) was the inspiration: I used it daily
+before writing handy.nvim. [codecompanion.nvim](https://github.com/olimorris/codecompanion.nvim)
+and [claudecode.nvim](https://github.com/coder/claudecode.nvim) are great too. Pick handy.nvim
+if you want:
+
+- **Sessions that outlive your editor.** They run in agentd, not inside nvim, so they keep
+  going when you close it and you can reopen them from any machine.
+- **Every session on every machine** in one picker, including ones started in a terminal.
+- **Your phone as a remote**, with the [Handy app](https://handy.yashanand.dev).
+
+If you want inline completions or one plugin that calls model APIs directly with no
+background service, avante.nvim and codecompanion.nvim are the better fit.
 
 ## The Handy family
 
