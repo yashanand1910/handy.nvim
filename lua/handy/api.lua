@@ -111,6 +111,46 @@ function M.request(machine, method, path, body, cb)
 	end)
 end
 
+-- curl to a machine's agentd, for bodies that aren't JSON
+local function curl(machine, path, args, cb)
+	local ok, err = ready()
+	if not ok then
+		return cb(err)
+	end
+	with_base(machine, function(base)
+		if not base then
+			return cb("no url for " .. machine .. ": it isn't in this agentd's /machines")
+		end
+		local cmd = { "curl", "-sS", "--max-time", "60", "-H", "Authorization: Bearer " .. M.token }
+		vim.list_extend(cmd, args)
+		table.insert(cmd, base .. path)
+		vim.system(cmd, { text = true }, function(r)
+			vim.schedule(function()
+				cb(r.code ~= 0 and vim.trim(r.stderr or "") or nil, r.stdout)
+			end)
+		end)
+	end)
+end
+
+--- upload(machine, file, cb(err, path)): keep a picture on a machine; path is where
+function M.upload(machine, file, cb)
+	curl(machine, "/upload", { "--data-binary", "@" .. file }, function(err, out)
+		if err then
+			return cb(err)
+		end
+		local ok, data = pcall(vim.json.decode, out)
+		if not (ok and type(data) == "table" and data.path) then
+			return cb(vim.trim(out))
+		end
+		cb(nil, data.path)
+	end)
+end
+
+--- download(machine, path, file, cb(err))
+function M.download(machine, path, file, cb)
+	curl(machine, path, { "-f", "-o", file }, cb)
+end
+
 --- machines(cb(err, list)): every machine this agentd knows ({name, url, online}), and
 -- remembers their urls for requests to them
 function M.machines(cb)

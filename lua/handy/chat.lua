@@ -26,6 +26,7 @@ local S = {
 	tail_rows = 0, -- what's under the last line: todos, background tasks, the queue
 	run = nil, -- { first, last } rows of the steps in a row at the end, to fold once it's over
 	timer = nil, -- ticks the status line's clock while something is timed
+	photos = {}, -- the input's "󰥶 name" lines: name -> the path that's sent for it
 	last_role = nil,
 	live = "",
 	agent = nil, -- the session as its machine reports it (status, model, queue...)
@@ -273,6 +274,29 @@ local function code(s)
 	return fence .. pad .. s .. pad .. fence
 end
 
+-- A line of yours that is an uploaded photo's path, as a markdown image of it (drawn
+-- where nvim draws images). One on another machine is fetched first.
+local function photo(line)
+	local path, name = line:match("^%s*(/%S+/%.local/state/agentd/uploads/(photo%-[%w_.%-]+%.jpg))%s*$")
+	if not path then
+		return
+	end
+	local s = S.session
+	if s and s.machine ~= api.here then
+		local dir = vim.fn.stdpath("cache") .. "/handy"
+		vim.fn.mkdir(dir, "p")
+		path = dir .. "/" .. name
+		if vim.fn.filereadable(path) == 0 then
+			api.download(s.machine, "/uploads/" .. name, path, function(err)
+				if not err and S.chat_buf and vim.api.nvim_buf_is_valid(S.chat_buf) and valid(S.chat_win) then
+					vim.api.nvim_exec_autocmds("TextChanged", { buffer = S.chat_buf, modeline = false })
+				end
+			end)
+		end
+	end
+	return "![Photo](" .. path .. ")"
+end
+
 -- A message's lines: yours as a quote under your name, replies as they are, tool steps as
 -- one dim line each, ticked. marks: line -> { dim = true } or the whole line's highlight
 local function message_lines(m, prev)
@@ -283,7 +307,7 @@ local function message_lines(m, prev)
 		end
 		table.insert(out, "> **You**" .. (m.at and ("  " .. os.date("%H:%M", m.at)) or ""))
 		for _, l in ipairs(split(m.text)) do
-			table.insert(out, l == "" and ">" or "> " .. l)
+			table.insert(out, l == "" and ">" or "> " .. (photo(l) or l))
 		end
 		table.insert(out, "")
 	elseif m.role == "tool" then
@@ -681,7 +705,11 @@ function M.send()
 		return
 	end
 	vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, {})
-	M.send_text(text, function()
+	-- A photo's line goes as its path, which is how Claude reads it and the app shows it
+	local sent = text:gsub("󰥶 (photo%-[%w_.%-]+%.jpg)", function(name)
+		return S.photos[name]
+	end)
+	M.send_text(sent, function()
 		if vim.trim(table.concat(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false), "")) == "" then
 			vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, split(text)) -- not lost
 		end
@@ -744,11 +772,29 @@ function M.effort()
 	return S.agent and S.agent.effort
 end
 
+--- add_photo(file|nil): attach a picture to the message being written
+function M.add_photo(file)
+	local s = S.session
+	if not s then
+		return
+	end
+	require("handy.photos").pick(file, function(picked)
+		api.upload(s.machine, picked, function(err, path)
+			if err then
+				return vim.notify("handy: photo: " .. err, vim.log.levels.ERROR)
+			end
+			local name = vim.fs.basename(path)
+			S.photos[name] = path
+			M.insert("󰥶 " .. name .. "\n")
+		end)
+	end)
+end
+
 --- insert(text): add to the input (context from the editor), and go there to write
 function M.insert(text)
 	local lines = vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false)
-	if #lines == 1 and lines[1] == "" then
-		lines = {}
+	if lines[#lines] == "" then
+		table.remove(lines)
 	end
 	vim.list_extend(lines, split(text))
 	vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, lines)
