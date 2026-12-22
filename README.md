@@ -104,7 +104,6 @@ With `keys = true`:
 
 | Key | |
 | --- | --- |
-| `<leader>as` | Show or hide the chat pane; what you've typed stays |
 | `<leader>aa` | Open the chat; in visual mode, ask about the selection |
 | `<leader>an` | New chat here; in visual mode, about the selection |
 | `<leader>al` | Sessions on every machine |

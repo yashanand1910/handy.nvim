@@ -3,7 +3,6 @@
 -- window onto them, like the Handy app: the same chats, live, on any machine.
 --
 -- Keys (setup({ keys = true }) sets them; or map the functions yourself):
---   <leader>as   show or hide the chat pane; what you've typed stays
 --   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
 --   <leader>an   new chat where you're editing (visual: about the selection)
 --   <leader>al   every session on every machine
@@ -176,7 +175,6 @@ local commands = {
 
 -- The keys setup({ keys = true }) maps
 local keys = {
-	{ "n", "<leader>as", function() M.toggle() end, "Handy: toggle the pane" },
 	{ "n", "<leader>aa", function() M.toggle() end, "Handy chat" },
 	{ "v", "<leader>aa", function() M.ask_selection(false) end, "Handy: ask about the selection" },
 	{ "n", "<leader>an", function() M.new() end, "Handy: new chat here" },

@@ -69,7 +69,6 @@ require("handy").setup({opts})
 
 Mapped with `keys = true`:
 
-  <leader>as   Show or hide the chat pane. What you've typed stays.
   <leader>aa   Open the chat. Visual mode: ask about the selection.
   <leader>an   New chat here. Visual mode: about the selection.
   <leader>al   Sessions on every machine.
