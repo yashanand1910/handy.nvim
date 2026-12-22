@@ -3,7 +3,7 @@
 -- window onto them, like the Handy app: the same chats, live, on any machine.
 --
 -- Keys (setup({ keys = true }) sets them; or map the functions yourself):
---   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
+--   <leader>aa   open a new chat, or bring back the one you had; in visual mode: ask about the selection
 --   <leader>an   new chat where you're editing (visual: about the selection)
 --   <leader>al   every session on every machine
 --   <leader>am   the chat's model, from the next turn     <leader>ae   its effort (any model)
@@ -49,15 +49,22 @@ function M.pick()
 	pick.sessions(here(), chat.open)
 end
 
--- Open the pane on the chat you had last, else pick one; close it if it's open
+-- Back to the chat you had, else a new one here. One you never sent from is nothing to go
+-- back to from another project
+local function reopen()
+	local last = chat.last
+	if last and (last.id or last.dir == here()) then
+		return chat.open(last)
+	end
+	M.new()
+end
+
+-- Show the chat, or close it if it's open
 function M.toggle()
 	if chat.is_open() then
 		return chat.close()
 	end
-	if chat.last then
-		return chat.open(chat.last)
-	end
-	M.pick()
+	reopen()
 end
 
 function M.effort()
@@ -82,12 +89,12 @@ function M.model()
 	pick.models(s.machine, chat.model(), chat.set_model)
 end
 
--- Make sure a chat is open (the last one, or a new one here), then run f
+-- Make sure a chat is open (the one you had, or a new one here), then run f
 local function with_chat(f, fresh)
-	if fresh or not (chat.is_open() or chat.last) then
+	if fresh then
 		M.new()
 	elseif not chat.is_open() then
-		chat.open(chat.last)
+		reopen()
 	end
 	f()
 end

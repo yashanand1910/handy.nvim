@@ -89,7 +89,7 @@ Other machines are found through this machine's agentd (`/machines`): nothing to
 
 | Command | |
 | --- | --- |
-| `:Handy` | Open the chat (the last one, else pick one); again: close it |
+| `:Handy` | Open a new chat, or bring back the one you had; again: close it |
 | `:Handy open <id> [machine]` | Open a session by id |
 | `:Handy new` | New chat where you're editing |
 | `:Handy pick` | Every session on every machine |
@@ -104,7 +104,7 @@ With `keys = true`:
 
 | Key | |
 | --- | --- |
-| `<leader>aa` | Open the chat; in visual mode, ask about the selection |
+| `<leader>aa` | Show or hide the chat (new the first time); in visual mode, ask about the selection |
 | `<leader>an` | New chat here; in visual mode, about the selection |
 | `<leader>al` | Sessions on every machine |
 | `<leader>am` / `<leader>ae` | Model / effort |

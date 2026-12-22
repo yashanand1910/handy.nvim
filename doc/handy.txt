@@ -50,7 +50,7 @@ require("handy").setup({opts})
 ==============================================================================
 4. COMMANDS                                                  *handy-commands*
 
-:Handy                      Open the chat: the last one, else pick one.
+:Handy                      Open a new chat, or bring back the one you had.
                             Again: close it.                       *:Handy*
 :Handy open {id} [machine]  Open a session by id.
 :Handy new                  New chat in the git root of the current file.
@@ -69,7 +69,8 @@ require("handy").setup({opts})
 
 Mapped with `keys = true`:
 
-  <leader>aa   Open the chat. Visual mode: ask about the selection.
+  <leader>aa   Show or hide the chat (new the first time). Visual mode: ask about
+               the selection.
   <leader>an   New chat here. Visual mode: about the selection.
   <leader>al   Sessions on every machine.
   <leader>am   Model.
