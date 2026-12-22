@@ -21,7 +21,14 @@ function M.select(items, opts, on_choice)
 				results = items,
 				entry_maker = function(item)
 					local text = opts.format_item(item)
-					return { value = item, display = text, ordinal = text }
+					local hl = opts.highlight and opts.highlight(item)
+					return {
+						value = item,
+						ordinal = text,
+						display = hl and function()
+							return text, hl
+						end or text,
+					}
 				end,
 			}),
 			sorter = conf.generic_sorter({}),
@@ -49,7 +56,22 @@ local function age(t)
 	return math.floor(d / 86400) .. "d"
 end
 
-local icons = { working = "●", waiting = "◆", idle = "○" }
+--- mark(session) -> icon, highlight (nil when nothing is in progress). The picker and the
+-- chat mark what's running the same way
+function M.mark(a)
+	if a.status == "working" then
+		return "●", "DiagnosticWarn"
+	elseif a.status == "waiting" then
+		return "◆", "DiagnosticError"
+	elseif a.background and #a.background > 0 then
+		return "◐", "DiagnosticWarn"
+	end
+	return "○"
+end
+
+local function title(i)
+	return vim.fn.strcharpart((i.title or i.prompt or ""):gsub("\n", " "), 0, 50)
+end
 
 --- sessions(dir, on_choice(session)): a new chat in dir, then every session on every
 -- online machine, newest first
@@ -73,6 +95,13 @@ function M.sessions(dir, on_choice)
 			table.insert(items, 1, { new = true, machine = api.here, dir = dir })
 			M.select(items, {
 				prompt = "Sessions",
+				-- A session in progress: its mark and title in colour
+				highlight = function(i)
+					local icon, hl = M.mark(i)
+					if hl then
+						return { { { 0, #icon + 1 + #title(i) }, hl } }
+					end
+				end,
 				format_item = function(i)
 					if i.new then
 						return "+ New chat in " .. vim.fn.fnamemodify(i.dir, ":~")
@@ -81,8 +110,9 @@ function M.sessions(dir, on_choice)
 					if i.machine ~= api.here then
 						where = i.machine .. ":" .. where
 					end
-					local title = (i.title or i.prompt or ""):gsub("\n", " ")
-					return string.format("%s %-50s  %s · %s · %s%s", icons[i.status] or "○", title:sub(1, 50), where,
+					local t = title(i)
+					t = t .. string.rep(" ", 50 - vim.fn.strdisplaywidth(t))
+					return string.format("%s %s  %s · %s · %s%s", (M.mark(i)), t, where,
 						i.model or "?", age(i.updated), i.frontend == "terminal" and " · terminal" or "")
 				end,
 			}, function(i)

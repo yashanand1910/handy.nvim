@@ -10,6 +10,7 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace("handy")
 local ns_queue = vim.api.nvim_create_namespace("handy_queue")
+local ns_step = vim.api.nvim_create_namespace("handy_step")
 
 -- The one pane of this nvim
 local S = {
@@ -21,6 +22,7 @@ local S = {
 	streams = {}, -- the session's messages, and its machine's state
 	after = nil, -- the newest message shown, to resume the stream after a drop
 	msg_end = 0, -- lines holding messages; the reply being written follows them
+	queue_rows = 0, -- queued and failed replies, shown under the last line
 	last_role = nil,
 	live = "",
 	agent = nil, -- the session as its machine reports it (status, model, queue...)
@@ -222,6 +224,12 @@ end
 local function to_end(follow)
 	if follow and valid(S.chat_win) then
 		vim.api.nvim_win_set_cursor(S.chat_win, { vim.api.nvim_buf_line_count(S.chat_buf), 0 })
+		-- The queue hangs below the last line: scroll it into view
+		if S.queue_rows > 0 then
+			vim.api.nvim_win_call(S.chat_win, function()
+				vim.cmd("normal! zb" .. S.queue_rows .. "\5")
+			end)
+		end
 	end
 end
 
@@ -304,6 +312,38 @@ local function add_messages(msgs, reset)
 	to_end(follow)
 end
 
+-- While the turn is on its latest step, that step's line stands out from the finished ones
+local function mark_step()
+	vim.api.nvim_buf_clear_namespace(S.chat_buf, ns_step, 0, -1)
+	local a = S.agent or {}
+	if S.last_role ~= "tool" or S.live ~= "" or not (a.status == "working" or a.status == "waiting") then
+		return
+	end
+	local icon, hl = require("handy.pick").mark(a)
+	local row = S.msg_end - 1
+	vim.api.nvim_buf_set_extmark(S.chat_buf, ns_step, row, 0, { end_row = row + 1, hl_group = hl, priority = 5000 })
+	-- over the step's own icon
+	vim.api.nvim_buf_set_extmark(S.chat_buf, ns_step, row, 2, { virt_text = { { icon, hl } }, virt_text_pos = "overlay" })
+end
+
+-- Replies waiting for the turn to end, and ones that never arrived, under the chat
+local function show_queue()
+	vim.api.nvim_buf_clear_namespace(S.chat_buf, ns_queue, 0, -1)
+	local a = S.agent or {}
+	local virt = {}
+	for _, q in ipairs(a.queued or {}) do
+		table.insert(virt, { { "  󰔟 ", "DiagnosticWarn" }, { "queued: " .. split(q)[1], "Comment" } })
+	end
+	for _, q in ipairs(a.failed or {}) do
+		table.insert(virt, { { "  󰅚 didn't arrive: " .. split(q)[1] .. "  (:Handy retry)", "DiagnosticError" } })
+	end
+	S.queue_rows = #virt
+	if #virt > 0 then
+		local last = math.max(0, vim.api.nvim_buf_line_count(S.chat_buf) - 1)
+		vim.api.nvim_buf_set_extmark(S.chat_buf, ns_queue, last, 0, { virt_lines = virt })
+	end
+end
+
 -- The reply as it's written: the lines after the messages, replaced on every update
 function M.set_live(text, redraw)
 	if text == S.live and not redraw then
@@ -319,6 +359,8 @@ function M.set_live(text, redraw)
 		end
 	end
 	set_lines(S.msg_end, -1, lines)
+	mark_step()
+	show_queue()
 	to_end(follow)
 end
 
@@ -343,9 +385,8 @@ function M.winbar()
 		return
 	end
 	local s, a = S.session, S.agent or {}
-	local status = a.status or (s.id and "…" or "new chat")
-	local icon = ({ working = "%#DiagnosticWarn#● ", waiting = "%#DiagnosticError#● ", idle = "%#DiagnosticOk#● " })[status]
-		or "%#Comment#○ "
+	local mark, hl = require("handy.pick").mark(a)
+	local icon = "%#" .. (hl or "Comment") .. "#" .. mark .. " "
 	local title = (a.title or a.prompt or vim.fn.fnamemodify(s.dir or "", ":t")):gsub("\n", " ")
 	if vim.fn.strchars(title) > 48 then
 		title = vim.fn.strcharpart(title, 0, 47) .. "…"
@@ -386,23 +427,6 @@ function M.winbar()
 		.. " "
 end
 
--- Replies waiting for the turn to end, and ones that never arrived, under the chat
-local function show_queue()
-	vim.api.nvim_buf_clear_namespace(S.chat_buf, ns_queue, 0, -1)
-	local a = S.agent or {}
-	local virt = {}
-	for _, q in ipairs(a.queued or {}) do
-		table.insert(virt, { { "  󰔟 queued: " .. split(q)[1], "Comment" } })
-	end
-	for _, q in ipairs(a.failed or {}) do
-		table.insert(virt, { { "  󰅚 didn't arrive: " .. split(q)[1] .. "  (:Handy retry)", "DiagnosticError" } })
-	end
-	if #virt > 0 then
-		local last = math.max(0, vim.api.nvim_buf_line_count(S.chat_buf) - 1)
-		vim.api.nvim_buf_set_extmark(S.chat_buf, ns_queue, last, 0, { virt_lines = virt })
-	end
-end
-
 local function on_state(st)
 	local s = S.session
 	if not s or not s.id then
@@ -416,7 +440,12 @@ local function on_state(st)
 	end
 	S.agent = found or { status = "closed" }
 	M.winbar()
+	mark_step()
+	local follow, rows = following(), S.queue_rows
 	show_queue()
+	if S.queue_rows ~= rows then
+		to_end(follow)
+	end
 	-- A permission prompt: ask once, here, while the pane shows it
 	local a = S.agent
 	local key = a.status == "waiting" and a.permit and #a.permit > 0 and (a.activity or "?") or nil
