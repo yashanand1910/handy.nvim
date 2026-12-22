@@ -547,6 +547,17 @@ local function on_state(st)
 		end
 	end
 	S.agent = found or { status = "closed" }
+	-- A window Jump in opened just for this chat goes when the session closes (not if it never
+	-- ran while we watched: someone may be about to resume it), unless it holds unsaved edits
+	if S.session.jump then
+		if found and found.status ~= "closed" then
+			S.session.seen = true
+		elseif S.session.seen then
+			vim.schedule(function()
+				vim.cmd("silent! confirm qall")
+			end)
+		end
+	end
 	M.winbar()
 	M.status_line()
 	mark_step()

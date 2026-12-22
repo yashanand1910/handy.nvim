@@ -91,6 +91,7 @@ Other machines are found through this machine's agentd (`/machines`): nothing to
 | --- | --- |
 | `:Handy` | Open a new chat, or bring back the one you had; again: close it |
 | `:Handy open <id> [machine]` | Open a session by id |
+| `:Handy jump <id> [machine]` | Open a session, and quit Neovim when it closes (what the app's Jump in runs) |
 | `:Handy new` | New chat where you're editing |
 | `:Handy pick` | Every session on every machine |
 | `:Handy model` / `:Handy effort` | Model and effort from the next turn |

@@ -43,8 +43,8 @@ function M.new(dir)
 	chat.open({ machine = api.here, dir = dir or here() })
 end
 
-function M.open(id, machine)
-	chat.open({ machine = machine or api.here, id = id })
+function M.open(id, machine, jump)
+	chat.open({ machine = machine or api.here, id = id, jump = jump })
 end
 
 function M.pick()
@@ -161,6 +161,12 @@ local commands = {
 			M.open(args[2], args[3])
 		else
 			M.toggle()
+		end
+	end,
+	-- :Handy jump <id>: open then quit nvim when the session closes (the app's Jump in)
+	jump = function(args)
+		if args[2] then
+			M.open(args[2], args[3], true)
 		end
 	end,
 	new = function()
