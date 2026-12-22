@@ -11,13 +11,15 @@
 --   <leader>ax   stop the turn
 --   <leader>ar   review the last turn's edits (<leader>aR: the whole session's), and undo them
 --
--- In the chat: <C-s> (any mode) or <CR> (normal mode) sends, <C-c> stops, q closes the pane
--- (the session keeps running). :Handy open <id> [machine] opens a session by id (the app's Jump in).
+-- In the pane: <C-s> (any mode) or <CR> (normal mode, in the input) sends, <CR> in the chat
+-- (or in an empty input) opens the session's menu or unfolds steps, <C-c> stops, q closes
+-- the pane (the session keeps running). :Handy open <id> [machine] opens a session by id (the app's Jump in).
 --]]
 
 local api = require("handy.api")
 local chat = require("handy.chat")
 local pick = require("handy.pick")
+local status = require("handy.status")
 
 local M = {}
 
@@ -169,6 +171,9 @@ local commands = {
 	effort = function()
 		M.effort()
 	end,
+	actions = function()
+		require("handy.actions").open()
+	end,
 	stop = chat.stop,
 	retry = chat.retry,
 	close = chat.close,
@@ -208,6 +213,11 @@ function M.setup(opts)
 		end
 	end
 	vim.treesitter.language.register("markdown", "handy")
+	status.highlights()
+	vim.api.nvim_create_autocmd("ColorScheme", {
+		group = vim.api.nvim_create_augroup("handy_colors", { clear = true }),
+		callback = status.highlights,
+	})
 	vim.api.nvim_create_user_command("Handy", function(o)
 		local f = commands[o.fargs[1] or "open"]
 		if not f then

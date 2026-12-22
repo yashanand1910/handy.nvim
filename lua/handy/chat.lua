@@ -5,11 +5,12 @@
 --]]
 
 local api = require("handy.api")
+local status = require("handy.status")
 
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("handy")
-local ns_queue = vim.api.nvim_create_namespace("handy_queue")
+local ns_tail = vim.api.nvim_create_namespace("handy_tail")
 local ns_step = vim.api.nvim_create_namespace("handy_step")
 
 -- The one pane of this nvim
@@ -22,7 +23,9 @@ local S = {
 	streams = {}, -- the session's messages, and its machine's state
 	after = nil, -- the newest message shown, to resume the stream after a drop
 	msg_end = 0, -- lines holding messages; the reply being written follows them
-	queue_rows = 0, -- queued and failed replies, shown under the last line
+	tail_rows = 0, -- what's under the last line: todos, background tasks, the queue
+	run = nil, -- { first, last } rows of the steps in a row at the end, to fold once it's over
+	timer = nil, -- ticks the status line's clock while something is timed
 	last_role = nil,
 	live = "",
 	agent = nil, -- the session as its machine reports it (status, model, queue...)
@@ -41,6 +44,11 @@ end
 
 function M.session()
 	return S.session
+end
+
+-- The session as its machine reports it
+function M.agent()
+	return S.agent or {}
 end
 
 -- The model the session is on (or a new chat will start on)
@@ -74,8 +82,8 @@ local function scratch(name, filetype)
 	vim.api.nvim_buf_set_name(buf, name)
 	vim.bo[buf].filetype = filetype
 	vim.bo[buf].swapfile = false
-	-- What a wrapped line indents under: list markers, quotes and tool steps
-	vim.bo[buf].formatlistpat = [[^\s*\(\d\+[.)]\|[-*+>]\|󰘦\)\s\+]]
+	-- What a wrapped line indents under: list markers, quotes, tool steps and errors
+	vim.bo[buf].formatlistpat = [[^\s*\(\d\+[.)]\|[-*+>]\|✓\|󰀦\)\s\+]]
 	return buf
 end
 
@@ -100,14 +108,16 @@ local function ensure_bufs()
 	end
 end
 
--- The input grows with its text, from 3 rows up to a third of the screen
+-- The input grows with its text, from 3 rows up to a third of the screen. The status line
+-- above it, when there is one, takes a row of its own.
 function M.fit_input()
 	if not (valid(S.input_win) and valid(S.chat_win)) then
 		return
 	end
 	local h = vim.api.nvim_win_text_height(S.input_win, {}).all
 	local height = math.max(3, math.min(h, math.floor(vim.o.lines / 3)))
-	vim.api.nvim_win_set_height(S.input_win, height)
+	local bar = vim.wo[S.input_win].winbar ~= "" and 1 or 0
+	vim.api.nvim_win_set_height(S.input_win, height + bar)
 	-- It all fits: show it from the first line (nvim scrolled before the window grew)
 	if h <= height then
 		vim.api.nvim_win_call(S.input_win, function()
@@ -143,6 +153,11 @@ local function open_windows()
 		end)
 	end
 	vim.wo[S.chat_win].conceallevel = 2
+	-- Finished steps fold into one line, as in the app
+	vim.wo[S.chat_win].foldenable, vim.wo[S.chat_win].foldtext = true, "v:lua.require'handy.chat'.foldtext()"
+	vim.api.nvim_win_call(S.chat_win, function()
+		vim.opt_local.fillchars:append({ fold = " ", foldopen = " ", foldclose = " ", foldsep = " " })
+	end)
 	vim.wo[S.input_win].conceallevel, vim.wo[S.input_win].scrolloff = 0, 0
 	vim.wo[S.input_win].winfixheight, vim.wo[S.input_win].winbar = true, ""
 	M.fit_input()
@@ -167,6 +182,11 @@ end
 
 -- Stop following the session and close the pane. The session keeps running in agentd.
 function M.close()
+	if S.timer then
+		S.timer:stop()
+		S.timer:close()
+		S.timer = nil
+	end
 	for _, h in pairs(S.streams) do
 		pcall(function()
 			h:kill(15)
@@ -224,10 +244,15 @@ end
 local function to_end(follow)
 	if follow and valid(S.chat_win) then
 		vim.api.nvim_win_set_cursor(S.chat_win, { vim.api.nvim_buf_line_count(S.chat_buf), 0 })
-		-- The queue hangs below the last line: scroll it into view
-		if S.queue_rows > 0 then
+		-- What hangs below the last line: scroll it into view, once the chat fills the window
+		if S.tail_rows > 0 then
 			vim.api.nvim_win_call(S.chat_win, function()
-				vim.cmd("normal! zb" .. S.queue_rows .. "\5")
+				vim.cmd("normal! zb")
+				local shown = vim.api.nvim_win_text_height(S.chat_win, { start_row = vim.fn.line("w0") - 1 }).all
+				local over = shown - vim.fn.getwininfo(S.chat_win)[1].height
+				if over > 0 then
+					vim.cmd("normal! " .. over .. "\5")
+				end
 			end)
 		end
 	end
@@ -249,9 +274,9 @@ local function code(s)
 end
 
 -- A message's lines: yours as a quote under your name, replies as they are, tool steps as
--- one dim line each.
+-- one dim line each, ticked. marks: line -> { dim = true } or the whole line's highlight
 local function message_lines(m, prev)
-	local out, dim = {}, {}
+	local out, marks = {}, {}
 	if m.role == "user" then
 		if prev ~= "user" then
 			table.insert(out, "")
@@ -265,15 +290,28 @@ local function message_lines(m, prev)
 		if prev == "assistant" then
 			table.insert(out, "")
 		end
-		table.insert(out, "  󰘦 " .. code(split(m.text)[1]))
-		dim[#out] = true
+		table.insert(out, "  ✓ " .. code(split(m.text)[1]))
+		marks[#out] = { tool = true }
+	elseif m.role == "error" then
+		table.insert(out, "")
+		table.insert(out, "  󰀦 " .. code(split(m.text)[1]))
+		marks[#out] = { hl = "HandyPaused" }
 	else
-		if prev == "tool" or prev == "assistant" then
+		if prev == "tool" or prev == "assistant" or prev == "error" then
 			table.insert(out, "")
 		end
 		vim.list_extend(out, split(m.text))
 	end
-	return out, dim
+	return out, marks
+end
+
+-- A folded run of steps: how many, and the last one
+function M.foldtext()
+	local last = vim.fn.getline(vim.v.foldend):gsub("^%s*✓ ", ""):gsub("^`+%s?", ""):gsub("%s?`+$", "")
+	return {
+		{ "  ✓ ", "HandyDone" },
+		{ (vim.v.foldend - vim.v.foldstart + 1) .. " steps · " .. last, "Comment" },
+	}
 end
 
 local function add_messages(msgs, reset)
@@ -281,34 +319,59 @@ local function add_messages(msgs, reset)
 	if reset then
 		set_lines(0, -1, {})
 		vim.api.nvim_buf_clear_namespace(S.chat_buf, ns, 0, -1)
-		S.msg_end, S.last_role = 0, nil
+		S.msg_end, S.last_role, S.run = 0, nil, nil
+		if valid(S.chat_win) then
+			vim.api.nvim_win_call(S.chat_win, function()
+				vim.cmd("normal! zE")
+			end)
+		end
 	end
-	local lines, dims = {}, {}
+	local lines, marks, folds = {}, {}, {}
 	for _, m in ipairs(msgs) do
-		local l, d = message_lines(m, S.last_role)
-		for i in pairs(d) do
-			dims[#lines + i] = true
+		local l, found = message_lines(m, S.last_role)
+		if S.msg_end == 0 and #lines == 0 and l[1] == "" then
+			table.remove(l, 1)
+			local shifted = {}
+			for i, mark in pairs(found) do
+				shifted[i - 1] = mark
+			end
+			found = shifted
+		end
+		for i, mark in pairs(found) do
+			marks[#lines + i] = mark
 		end
 		vim.list_extend(lines, l)
+		local row = S.msg_end + #lines - 1
+		if m.role == "tool" then
+			S.run = { S.run and S.run[1] or row, row }
+		elseif S.run then
+			-- the run is over: nothing more joins it
+			if S.run[2] > S.run[1] then
+				table.insert(folds, S.run)
+			end
+			S.run = nil
+		end
 		S.last_role = m.role
 		S.after = m.id
 	end
-	if S.msg_end == 0 and lines[1] == "" then
-		table.remove(lines, 1)
-		local shifted = {}
-		for i in pairs(dims) do
-			shifted[i - 1] = true
-		end
-		dims = shifted
-	end
 	-- Into the message region; the reply being written (if any) is redrawn after it
 	set_lines(S.msg_end, -1, lines)
-	for i in pairs(dims) do
+	for i, mark in pairs(marks) do
 		local row = S.msg_end + i - 1
-		vim.api.nvim_buf_set_extmark(S.chat_buf, ns, row, 0, { end_row = row + 1, hl_group = "Comment", hl_eol = false })
+		vim.api.nvim_buf_set_extmark(S.chat_buf, ns, row, 0, { end_row = row + 1, hl_group = mark.hl or "Comment" })
+		if mark.tool then -- the green tick
+			vim.api.nvim_buf_set_extmark(S.chat_buf, ns, row, 2, { end_col = 2 + #"✓", hl_group = "HandyDone", priority = 4500 })
+		end
 	end
 	S.msg_end = S.msg_end + #lines
 	M.set_live(S.live, true)
+	if valid(S.chat_win) then
+		vim.api.nvim_win_call(S.chat_win, function()
+			for _, f in ipairs(folds) do
+				vim.cmd((f[1] + 1) .. "," .. (f[2] + 1) .. "fold")
+			end
+		end)
+	end
 	to_end(follow)
 end
 
@@ -319,28 +382,46 @@ local function mark_step()
 	if S.last_role ~= "tool" or S.live ~= "" or not (a.status == "working" or a.status == "waiting") then
 		return
 	end
-	local icon, hl = require("handy.pick").mark(a)
+	local kind = status.of(a)
 	local row = S.msg_end - 1
-	vim.api.nvim_buf_set_extmark(S.chat_buf, ns_step, row, 0, { end_row = row + 1, hl_group = hl, priority = 5000 })
-	-- over the step's own icon
-	vim.api.nvim_buf_set_extmark(S.chat_buf, ns_step, row, 2, { virt_text = { { icon, hl } }, virt_text_pos = "overlay" })
+	vim.api.nvim_buf_set_extmark(S.chat_buf, ns_step, row, 0, { end_row = row + 1, hl_group = kind.hl, priority = 5000 })
+	-- over the step's tick
+	vim.api.nvim_buf_set_extmark(S.chat_buf, ns_step, row, 2, { virt_text = { { kind.icon, kind.hl } }, virt_text_pos = "overlay" })
 end
 
--- Replies waiting for the turn to end, and ones that never arrived, under the chat
-local function show_queue()
-	vim.api.nvim_buf_clear_namespace(S.chat_buf, ns_queue, 0, -1)
+local todo_marks = {
+	completed = { "✓ ", "HandyDone", "Comment" },
+	in_progress = { "● ", "HandyActive", "Normal" },
+	pending = { "○ ", "Comment", "Comment" },
+}
+
+-- Under the chat: the todos, the background tasks (when the status line can only count
+-- them), replies waiting for the turn to end, and ones that never arrived
+local function show_tail()
+	vim.api.nvim_buf_clear_namespace(S.chat_buf, ns_tail, 0, -1)
 	local a = S.agent or {}
 	local virt = {}
+	for _, t in ipairs(status.todos(a) or {}) do
+		local mark = todo_marks[t.status] or todo_marks.pending
+		table.insert(virt, { { "  " .. mark[1], mark[2] }, { t.text, mark[3] } })
+	end
+	if a.background and #a.background > 1 then
+		for _, b in ipairs(a.background) do
+			table.insert(virt, { { "  ◐ ", "HandyActive" }, { b, "Comment" } })
+		end
+	end
 	for _, q in ipairs(a.queued or {}) do
-		table.insert(virt, { { "  󰔟 ", "DiagnosticWarn" }, { "queued: " .. split(q)[1], "Comment" } })
+		table.insert(virt, { { "  󰔟 ", "HandyActive" }, { "queued: " .. split(q)[1], "Comment" } })
 	end
 	for _, q in ipairs(a.failed or {}) do
-		table.insert(virt, { { "  󰅚 didn't arrive: " .. split(q)[1] .. "  (:Handy retry)", "DiagnosticError" } })
+		table.insert(virt, { { "  󰅚 didn't arrive: " .. split(q)[1], "HandyPaused" } })
 	end
-	S.queue_rows = #virt
+	S.tail_rows = #virt
 	if #virt > 0 then
+		table.insert(virt, 1, { { "" } })
+		S.tail_rows = #virt
 		local last = math.max(0, vim.api.nvim_buf_line_count(S.chat_buf) - 1)
-		vim.api.nvim_buf_set_extmark(S.chat_buf, ns_queue, last, 0, { virt_lines = virt })
+		vim.api.nvim_buf_set_extmark(S.chat_buf, ns_tail, last, 0, { virt_lines = virt })
 	end
 end
 
@@ -360,24 +441,22 @@ function M.set_live(text, redraw)
 	end
 	set_lines(S.msg_end, -1, lines)
 	mark_step()
-	show_queue()
+	show_tail()
 	to_end(follow)
 end
 
--- --- the session's state: status line, queue, permission prompts ---
+-- --- the session's state: title, status line, permission prompts ---
 
 local function esc(s)
 	return (s or ""):gsub("%%", "%%%%")
 end
 
-local function age(t)
-	local d = os.time() - (t or os.time())
-	if d < 60 then
-		return d .. "s"
-	elseif d < 3600 then
-		return math.floor(d / 60) .. "m"
+local function cut(text, room)
+	text = text:gsub("\n", " ")
+	if vim.fn.strdisplaywidth(text) <= room then
+		return text
 	end
-	return math.floor(d / 3600) .. "h"
+	return room > 1 and vim.fn.strcharpart(text, 0, room - 1) .. "…" or ""
 end
 
 function M.winbar()
@@ -385,12 +464,7 @@ function M.winbar()
 		return
 	end
 	local s, a = S.session, S.agent or {}
-	local mark, hl = require("handy.pick").mark(a)
-	local icon = "%#" .. (hl or "Comment") .. "#" .. mark .. " "
-	local title = (a.title or a.prompt or vim.fn.fnamemodify(s.dir or "", ":t")):gsub("\n", " ")
-	if vim.fn.strchars(title) > 48 then
-		title = vim.fn.strcharpart(title, 0, 47) .. "…"
-	end
+	local kind = status.of(a)
 	local model = a.model or ""
 	if S.chosen and (a.modelId == S.chosen.id or not s.id) then
 		model = S.chosen.name
@@ -398,33 +472,44 @@ function M.winbar()
 	local right = model
 		.. ((a.effort and a.effort ~= "") and (" · " .. a.effort) or "")
 		.. (s.machine ~= api.here and (" · " .. s.machine) or "")
-	-- What it's doing gets the room the title and model leave
-	local doing = ""
-	if a.status ~= "idle" and a.activity then
-		doing = a.activity
-	elseif a.asks and a.asks ~= "" then
-		doing = "asks: " .. a.asks
+		.. (a.status == "closed" and " · closed" or "")
+	local title = a.title or a.prompt or s.title or (s.id and vim.fn.fnamemodify(s.dir or "", ":t")) or "New chat"
+	title = cut(title, vim.api.nvim_win_get_width(S.chat_win) - vim.fn.strdisplaywidth(right) - 8)
+	vim.wo[S.chat_win].winbar = "%#" .. (kind.hl or "Comment") .. "#" .. kind.icon .. " %#Normal#" .. esc(title)
+		.. "%#Comment#%=  " .. esc(right) .. " "
+end
+
+-- The app's strip above its input: there only while there's something to say
+function M.status_line()
+	if not (valid(S.input_win) and valid(S.chat_win)) then
+		return
 	end
-	local since = (a.since and a.since > 0 and a.status ~= "idle") and (" · " .. age(a.since)) or ""
-	if doing ~= "" then
-		doing = doing:gsub("\n", " ")
-		local width = vim.fn.strdisplaywidth
-		local room = vim.api.nvim_win_get_width(S.chat_win) - width(title) - width(right) - width(since) - 9
-		if room < 8 then
-			doing = ""
-		elseif width(doing) > room then
-			doing = vim.fn.strcharpart(doing, 0, room - 1) .. "…"
+	local line = status.line(S.agent)
+	local bar = ""
+	if line then
+		local room = vim.api.nvim_win_get_width(S.input_win)
+			- vim.fn.strdisplaywidth(line.label .. line.right) - 10
+		local detail = line.detail ~= "" and cut(line.detail, room) or ""
+		bar = " %#" .. line.hl .. "#" .. line.icon .. " " .. line.label .. "%#Comment#"
+			.. (detail ~= "" and " · " .. esc(detail) or "")
+			.. "%=" .. esc(line.right) .. " "
+	end
+	if vim.wo[S.input_win].winbar ~= bar then
+		local had = vim.wo[S.input_win].winbar ~= ""
+		vim.wo[S.input_win].winbar = bar
+		if had ~= (bar ~= "") then
+			M.fit_input()
 		end
-		doing = doing ~= "" and " · " .. doing or ""
 	end
-	vim.wo[S.chat_win].winbar = icon
-		.. "%#Normal#"
-		.. esc(title)
-		.. "%#Comment#"
-		.. esc(doing .. since)
-		.. "%=  "
-		.. esc(right)
-		.. " "
+	local ticking = line and line.ticking
+	if ticking and not S.timer then
+		S.timer = vim.uv.new_timer()
+		S.timer:start(1000, 1000, vim.schedule_wrap(M.status_line))
+	elseif not ticking and S.timer then
+		S.timer:stop()
+		S.timer:close()
+		S.timer = nil
+	end
 end
 
 local function on_state(st)
@@ -440,10 +525,11 @@ local function on_state(st)
 	end
 	S.agent = found or { status = "closed" }
 	M.winbar()
+	M.status_line()
 	mark_step()
-	local follow, rows = following(), S.queue_rows
-	show_queue()
-	if S.queue_rows ~= rows then
+	local follow, rows = following(), S.tail_rows
+	show_tail()
+	if S.tail_rows ~= rows then
 		to_end(follow)
 	end
 	-- A permission prompt: ask once, here, while the pane shows it
@@ -531,6 +617,7 @@ function M.open(session)
 	open_windows()
 	add_messages({}, true)
 	M.winbar()
+	M.status_line()
 	if session.id then
 		follow_session()
 	else
@@ -550,9 +637,43 @@ local function notify_err(what)
 	end
 end
 
-function M.send()
+-- send_text(text, on_fail(err)): a message to the session, or a new chat's first
+function M.send_text(text, on_fail)
 	local s = S.session
 	if not s then
+		return
+	end
+	local function failed(what, err)
+		if err then
+			if on_fail then
+				on_fail(err)
+			end
+			vim.notify("handy: " .. what .. ": " .. err, vim.log.levels.ERROR)
+		end
+	end
+	if s.id then
+		return api.request(s.machine, "POST", "/send", { ID = s.id, Prompt = text }, function(err)
+			failed("send", err)
+		end)
+	end
+	-- A new chat: agentd starts the session with this as its first message
+	set_lines(0, -1, { "Starting…" })
+	api.request(s.machine, "POST", "/new", { Repo = s.dir, Prompt = text, Model = s.model }, function(err, data)
+		if err or not (data and data.id) then
+			set_lines(0, -1, { "New chat in " .. vim.fn.fnamemodify(s.dir, ":~"), "" })
+			return failed("new chat", err or "no session id")
+		end
+		if S.session == s then
+			s.id = data.id
+			M.last = s
+			add_messages({}, true)
+			follow_session()
+		end
+	end)
+end
+
+function M.send()
+	if not S.session then
 		return
 	end
 	local text = vim.trim(table.concat(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false), "\n"))
@@ -560,31 +681,9 @@ function M.send()
 		return
 	end
 	vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, {})
-	local function restore(err)
-		if err and vim.trim(table.concat(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false), "")) == "" then
+	M.send_text(text, function()
+		if vim.trim(table.concat(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false), "")) == "" then
 			vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, split(text)) -- not lost
-		end
-	end
-	if s.id then
-		api.request(s.machine, "POST", "/send", { ID = s.id, Prompt = text }, function(err)
-			restore(err)
-			notify_err("send")(err)
-		end)
-		return
-	end
-	-- A new chat: agentd starts the session with this as its first message
-	set_lines(0, -1, { "Starting…" })
-	api.request(s.machine, "POST", "/new", { Repo = s.dir, Prompt = text, Model = s.model }, function(err, data)
-		if err or not (data and data.id) then
-			restore(err or "no session id")
-			set_lines(0, -1, { "New chat in " .. vim.fn.fnamemodify(s.dir, ":~"), "" })
-			return notify_err("new chat")(err or "no session id")
-		end
-		if S.session == s then
-			s.id = data.id
-			M.last = s
-			add_messages({}, true)
-			follow_session()
 		end
 	end)
 end
@@ -610,8 +709,8 @@ function M.retry()
 	end
 end
 
---- set_model(id, name): the session's model from its next turn (a new chat starts on it)
-function M.set_model(model, name)
+--- set_model(id, name, done): the session's model from its next turn (a new chat starts on it)
+function M.set_model(model, name, done)
 	local s = S.session
 	if not s then
 		return
@@ -625,6 +724,8 @@ function M.set_model(model, name)
 		notify_err("model")(err)
 		if err then
 			S.chosen = nil
+		elseif done then
+			done()
 		end
 		M.winbar()
 	end)
@@ -663,7 +764,20 @@ function M.keys(buf)
 		vim.keymap.set(mode, lhs, fn, { buffer = buf, desc = desc, nowait = true })
 	end
 	if buf == S.input_buf then
-		map("n", "<CR>", M.send, "Send")
+		-- With nothing typed, <CR> is the session's menu, as it is in the chat
+		map("n", "<CR>", function()
+			if vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "")) == "" then
+				return require("handy.actions").open()
+			end
+			M.send()
+		end, "Send")
+	else
+		map("n", "<CR>", function()
+			if vim.fn.foldclosed(".") > 0 or vim.fn.foldlevel(".") > 0 then
+				return vim.cmd("normal! za")
+			end
+			require("handy.actions").open()
+		end, "Unfold steps, else the session's menu")
 	end
 	map({ "n", "i", "x", "s" }, "<C-s>", function()
 		if vim.fn.mode() == "i" then

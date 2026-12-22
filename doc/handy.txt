@@ -57,6 +57,9 @@ require("handy").setup({opts})
 :Handy pick                 Every session on every machine, newest first.
 :Handy model                The chat's model, from the next turn.
 :Handy effort               Its effort (low to max), for any model.
+:Handy actions              The session's menu: answer its question, allow or
+                            deny, resume after a limit, cancel or resend queued
+                            messages, open its links, close it.
 :Handy stop                 Stop the turn.
 :Handy retry                Resend messages that didn't arrive.
 :Handy review [session]     Review the last turn's edits, or with the word
@@ -85,6 +88,8 @@ In the chat pane:
 
   <C-s>        Send, from any mode.
   <CR>         Send, from normal mode in the input.
+  <CR>         In the chat, or in an empty input: the session's menu
+               (|:Handy| actions). On a run of steps: unfold or fold it.
   <C-c>        Stop the turn.
   <C-l>        Zoom the pane to the full width, and back.
   q            Close the pane. The session keeps running.

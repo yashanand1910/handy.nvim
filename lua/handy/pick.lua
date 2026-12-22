@@ -3,6 +3,7 @@
 --]]
 
 local api = require("handy.api")
+local status = require("handy.status")
 
 local M = {}
 
@@ -56,25 +57,12 @@ local function age(t)
 	return math.floor(d / 86400) .. "d"
 end
 
---- mark(session) -> icon, highlight (nil when nothing is in progress). The picker and the
--- chat mark what's running the same way
-function M.mark(a)
-	if a.status == "working" then
-		return "●", "DiagnosticWarn"
-	elseif a.status == "waiting" then
-		return "◆", "DiagnosticError"
-	elseif a.background and #a.background > 0 then
-		return "◐", "DiagnosticWarn"
-	end
-	return "○"
-end
-
 local function title(i)
 	return vim.fn.strcharpart((i.title or i.prompt or ""):gsub("\n", " "), 0, 50)
 end
 
 --- sessions(dir, on_choice(session)): a new chat in dir, then every session on every
--- online machine, newest first
+-- online machine (newest first, a fixed order as in the app), then the recent closed ones
 function M.sessions(dir, on_choice)
 	api.machines(function(err, machines)
 		local names = { api.here }
@@ -83,23 +71,27 @@ function M.sessions(dir, on_choice)
 				table.insert(names, m.name)
 			end
 		end
-		local items, left = {}, #names
+		local items, recent, left = {}, {}, 2 * #names
 		local function done()
 			left = left - 1
 			if left > 0 then
 				return
 			end
 			table.sort(items, function(a, b)
+				return (a.started or a.updated or 0) > (b.started or b.updated or 0)
+			end)
+			table.sort(recent, function(a, b)
 				return (a.updated or 0) > (b.updated or 0)
 			end)
+			vim.list_extend(items, recent)
 			table.insert(items, 1, { new = true, machine = api.here, dir = dir })
 			M.select(items, {
 				prompt = "Sessions",
-				-- A session in progress: its mark and title in colour
+				-- A session with something going on: its mark and title in colour
 				highlight = function(i)
-					local icon, hl = M.mark(i)
-					if hl then
-						return { { { 0, #icon + 1 + #title(i) }, hl } }
+					local kind = status.of(i)
+					if kind.hl then
+						return { { { 0, #kind.icon + 1 + #title(i) }, kind.hl } }
 					end
 				end,
 				format_item = function(i)
@@ -110,14 +102,33 @@ function M.sessions(dir, on_choice)
 					if i.machine ~= api.here then
 						where = i.machine .. ":" .. where
 					end
+					local kind = status.of(i)
+					local about = {}
+					local function add(v)
+						if v and v ~= "" then
+							table.insert(about, v)
+						end
+					end
+					add(kind.label)
+					add(where)
+					add(i.model)
+					if (i.total or 0) > 0 then
+						table.insert(about, i.done .. "/" .. i.total)
+					end
+					table.insert(about, age(i.updated))
+					if i.closed then
+						table.insert(about, "closed")
+					elseif i.frontend == "terminal" then
+						table.insert(about, "terminal")
+					end
 					local t = title(i)
 					t = t .. string.rep(" ", 50 - vim.fn.strdisplaywidth(t))
-					return string.format("%s %s  %s · %s · %s%s", (M.mark(i)), t, where,
-						i.model or "?", age(i.updated), i.frontend == "terminal" and " · terminal" or "")
+					return string.format("%s %s  %s", i.closed and "·" or kind.icon, t,
+						table.concat(about, " · "))
 				end,
 			}, function(i)
 				on_choice(i.new and { machine = i.machine, dir = i.dir }
-					or { machine = i.machine, id = i.id, dir = i.cwd })
+					or { machine = i.machine, id = i.id, dir = i.cwd, title = i.title })
 			end)
 		end
 		for _, name in ipairs(names) do
@@ -125,6 +136,15 @@ function M.sessions(dir, on_choice)
 				for _, a in ipairs(e and {} or (st and st.sessions) or {}) do
 					a.machine = name
 					table.insert(items, a)
+				end
+				done()
+			end)
+			api.request(name, "GET", "/history?limit=20", nil, function(e, list)
+				for _, past in ipairs(e and {} or list or {}) do
+					if not past.running then
+						past.machine, past.closed = name, true
+						table.insert(recent, past)
+					end
 				end
 				done()
 			end)

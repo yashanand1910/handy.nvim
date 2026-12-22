@@ -94,6 +94,7 @@ Other machines are found through this machine's agentd (`/machines`): nothing to
 | `:Handy new` | New chat where you're editing |
 | `:Handy pick` | Every session on every machine |
 | `:Handy model` / `:Handy effort` | Model and effort from the next turn |
+| `:Handy actions` | The session's menu: answer, allow, resume after a limit, the queue, links, close |
 | `:Handy stop` / `:Handy retry` | Stop the turn / resend what didn't arrive |
 | `:Handy review` / `:Handy review session` / `:Handy undo` | Review the last turn's edits, or the whole session's / undo them |
 | `:Handy close` | Close the pane; the session keeps running |
@@ -112,7 +113,8 @@ With `keys = true`:
 | `<leader>ax` | Stop the turn |
 | `<leader>ar` / `<leader>aR` | Review the last turn's / the session's edits |
 
-In the chat: `<C-s>` sends from any mode (`<CR>` too, from normal mode), `<C-c>` stops, `<C-l>` zooms the pane,
+In the chat: `<C-s>` sends from any mode (`<CR>` too, from the input in normal mode), `<CR>` in the
+chat or an empty input opens the session's menu (and unfolds steps), `<C-c>` stops, `<C-l>` zooms the pane,
 `q` closes it.
 
 Full reference: `:help handy`.
