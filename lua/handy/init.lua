@@ -8,7 +8,6 @@
 --   <leader>al   every session on every machine
 --   <leader>am   the chat's model, from the next turn     <leader>ae   its effort (any model)
 --   <leader>ab   add this file to the message      <leader>ad   add this file's diagnostics
---   <leader>ap   add a photo (the clipboard's, else a file)
 --   <leader>ax   stop the turn
 --   <leader>ar   review the last turn's edits (<leader>aR: the whole session's), and undo them
 --
@@ -156,12 +155,6 @@ function M.add_diagnostics()
 	end)
 end
 
-function M.add_photo(file)
-	with_chat(function()
-		chat.add_photo(file)
-	end)
-end
-
 local commands = {
 	open = function(args)
 		if args[2] then
@@ -183,9 +176,6 @@ local commands = {
 	end,
 	usage = function()
 		require("handy.usage").open()
-	end,
-	photo = function(args)
-		M.add_photo(args[2] and table.concat(args, " ", 2) or nil)
 	end,
 	stop = chat.stop,
 	retry = chat.retry,
@@ -209,7 +199,6 @@ local keys = {
 	{ "n", "<leader>ae", function() M.effort() end, "Handy: effort" },
 	{ "n", "<leader>ab", function() M.add_file() end, "Handy: add this file" },
 	{ "n", "<leader>ad", function() M.add_diagnostics() end, "Handy: add diagnostics" },
-	{ "n", "<leader>ap", function() M.add_photo() end, "Handy: add a photo" },
 	{ "n", "<leader>ax", function() chat.stop() end, "Handy: stop" },
 	{ "n", "<leader>ar", function() require("handy.review").open("turn") end, "Handy: review the last turn" },
 	{ "n", "<leader>aR", function() require("handy.review").open("session") end, "Handy: review the session" },

@@ -61,9 +61,6 @@ require("handy").setup({opts})
                             deny, resume after a limit, cancel or resend queued
                             messages, open its links, close it.
 :Handy usage                Plan limits and tokens, over every machine.
-:Handy photo [file]         Attach a picture to the message: the file, else the
-                            clipboard's (needs wl-paste, xclip or pngpaste
-                            where Neovim runs, so not over SSH), else it asks.
 :Handy stop                 Stop the turn.
 :Handy retry                Resend messages that didn't arrive.
 :Handy review [session]     Review the last turn's edits, or with the word
@@ -84,7 +81,6 @@ Mapped with `keys = true`:
   <leader>ae   Effort.
   <leader>ab   Add this file to the message.
   <leader>ad   Add this file's diagnostics to the message.
-  <leader>ap   Add a photo to the message (|:Handy| photo).
   <leader>ax   Stop the turn.
   <leader>ar   Review the last turn's edits.
   <leader>aR   Review the session's edits.

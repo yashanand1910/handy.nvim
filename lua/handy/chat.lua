@@ -26,7 +26,6 @@ local S = {
 	tail_rows = 0, -- what's under the last line: todos, background tasks, the queue
 	run = nil, -- { first, last } rows of the steps in a row at the end, to fold once it's over
 	timer = nil, -- ticks the status line's clock while something is timed
-	photos = {}, -- the input's "󰥶 name" lines: name -> the path that's sent for it
 	last_role = nil,
 	live = "",
 	agent = nil, -- the session as its machine reports it (status, model, queue...)
@@ -705,11 +704,7 @@ function M.send()
 		return
 	end
 	vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, {})
-	-- A photo's line goes as its path, which is how Claude reads it and the app shows it
-	local sent = text:gsub("󰥶 (photo%-[%w_.%-]+%.jpg)", function(name)
-		return S.photos[name]
-	end)
-	M.send_text(sent, function()
+	M.send_text(text, function()
 		if vim.trim(table.concat(vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false), "")) == "" then
 			vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, split(text)) -- not lost
 		end
@@ -772,29 +767,11 @@ function M.effort()
 	return S.agent and S.agent.effort
 end
 
---- add_photo(file|nil): attach a picture to the message being written
-function M.add_photo(file)
-	local s = S.session
-	if not s then
-		return
-	end
-	require("handy.photos").pick(file, function(picked)
-		api.upload(s.machine, picked, function(err, path)
-			if err then
-				return vim.notify("handy: photo: " .. err, vim.log.levels.ERROR)
-			end
-			local name = vim.fs.basename(path)
-			S.photos[name] = path
-			M.insert("󰥶 " .. name .. "\n")
-		end)
-	end)
-end
-
 --- insert(text): add to the input (context from the editor), and go there to write
 function M.insert(text)
 	local lines = vim.api.nvim_buf_get_lines(S.input_buf, 0, -1, false)
-	if lines[#lines] == "" then
-		table.remove(lines)
+	if #lines == 1 and lines[1] == "" then
+		lines = {}
 	end
 	vim.list_extend(lines, split(text))
 	vim.api.nvim_buf_set_lines(S.input_buf, 0, -1, false, lines)
