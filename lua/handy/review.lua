@@ -76,6 +76,7 @@ function M.close()
 	if not R then
 		return
 	end
+	pcall(vim.api.nvim_del_augroup_by_name, "handy_review")
 	for buf in pairs(R.mapped) do
 		if vim.api.nvim_buf_is_valid(buf) then
 			for _, lhs in ipairs({ "]f", "[f", "U", "q" }) do
@@ -167,6 +168,17 @@ function M.open(scope)
 		R = { files = files, tab = vim.api.nvim_get_current_tabpage(), mapped = {}, prompt = data.prompt }
 		R.left = vim.api.nvim_get_current_win()
 		vim.cmd("rightbelow vsplit")
+		-- Before and after stay half each when the screen changes size
+		vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
+			group = vim.api.nvim_create_augroup("handy_review", { clear = true }),
+			callback = function()
+				vim.schedule(function()
+					if R and vim.api.nvim_get_current_tabpage() == R.tab then
+						vim.cmd("wincmd =")
+					end
+				end)
+			end,
+		})
 		R.right = vim.api.nvim_get_current_win()
 		show(1)
 		if data.prompt and data.prompt ~= "" then

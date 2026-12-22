@@ -108,15 +108,16 @@ local function ensure_bufs()
 	end
 end
 
--- The input grows with its text, from 3 rows up to a third of the screen. The status line
--- above it, when there is one, takes a row of its own.
+-- The input is as tall as its text: one row when empty, up to the whole column but for a few
+-- rows of chat. The status line above it, when there is one, takes a row of its own.
 function M.fit_input()
 	if not (valid(S.input_win) and valid(S.chat_win)) then
 		return
 	end
 	local h = vim.api.nvim_win_text_height(S.input_win, {}).all
-	local height = math.max(3, math.min(h, math.floor(vim.o.lines / 3)))
 	local bar = vim.wo[S.input_win].winbar ~= "" and 1 or 0
+	local room = vim.api.nvim_win_get_height(S.chat_win) + vim.api.nvim_win_get_height(S.input_win)
+	local height = math.max(1, math.min(h, room - 4 - bar))
 	vim.api.nvim_win_set_height(S.input_win, height + bar)
 	-- It all fits: show it from the first line (nvim scrolled before the window grew)
 	if h <= height then
@@ -126,17 +127,33 @@ function M.fit_input()
 	end
 end
 
+-- The pane takes 40% of the screen, at least 60 columns while that leaves half for the code
+local function fit_width()
+	S.columns = vim.o.columns
+	local width = math.floor(math.max(vim.o.columns * 0.4, math.min(60, vim.o.columns * 0.5)))
+	vim.api.nvim_win_set_width(S.chat_win, S.unzoom and vim.o.columns or width)
+end
+
+-- After the screen changed size (nvim leaves the pane as wide as it was, and lays out other
+-- tabs only once they're entered)
+local function refit()
+	if valid(S.chat_win) and vim.api.nvim_win_get_tabpage(S.chat_win) == vim.api.nvim_get_current_tabpage() then
+		if S.columns ~= vim.o.columns then
+			fit_width()
+		end
+		M.fit_input()
+	end
+end
+
 local function open_windows()
 	ensure_bufs()
 	if valid(S.chat_win) then
 		return
 	end
-	-- 40% of the screen, at least 60 columns while that leaves half for the code
-	local width = math.floor(math.max(vim.o.columns * 0.4, math.min(60, vim.o.columns * 0.5)))
 	vim.cmd("botright vsplit")
 	S.chat_win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(S.chat_win, S.chat_buf)
-	vim.api.nvim_win_set_width(S.chat_win, width)
+	fit_width()
 	vim.cmd("belowright split")
 	S.input_win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(S.input_win, S.input_buf)
@@ -164,8 +181,14 @@ local function open_windows()
 	vim.wo[S.input_win].winfixheight, vim.wo[S.input_win].winbar = true, ""
 	M.fit_input()
 	local group = vim.api.nvim_create_augroup("handy_pane", { clear = true })
+	vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
+		group = group,
+		callback = function()
+			vim.schedule(refit)
+		end,
+	})
 	-- Zooming and resizing change how the input's lines wrap
-	vim.api.nvim_create_autocmd({ "VimResized", "WinResized" }, {
+	vim.api.nvim_create_autocmd("WinResized", {
 		group = group,
 		callback = function()
 			vim.schedule(M.fit_input)
@@ -210,11 +233,17 @@ function M.zoom()
 	if not valid(S.chat_win) then
 		return
 	end
-	if S.unzoom then
-		vim.cmd(S.unzoom)
+	local was = S.unzoom
+	if was then
 		S.unzoom = nil
+		if was.columns == vim.o.columns and was.lines == vim.o.lines then
+			vim.cmd(was.windows)
+		else -- the screen changed while zoomed: the old sizes don't fit it
+			vim.cmd("wincmd =")
+			fit_width()
+		end
 	else
-		S.unzoom = vim.fn.winrestcmd()
+		S.unzoom = { windows = vim.fn.winrestcmd(), columns = vim.o.columns, lines = vim.o.lines }
 		vim.api.nvim_win_set_width(S.chat_win, vim.o.columns)
 	end
 end
