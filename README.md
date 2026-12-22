@@ -104,6 +104,7 @@ With `keys = true`:
 
 | Key | |
 | --- | --- |
+| `<leader>as` | Show or hide the chat pane; what you've typed stays |
 | `<leader>aa` | Open the chat; in visual mode, ask about the selection |
 | `<leader>an` | New chat here; in visual mode, about the selection |
 | `<leader>al` | Sessions on every machine |
@@ -112,7 +113,7 @@ With `keys = true`:
 | `<leader>ax` | Stop the turn |
 | `<leader>ar` / `<leader>aR` | Review the last turn's / the session's edits |
 
-In the chat: `<CR>` sends (`<C-s>` from insert mode), `<C-c>` stops, `<C-l>` zooms the pane,
+In the chat: `<C-s>` sends from any mode (`<CR>` too, from normal mode), `<C-c>` stops, `<C-l>` zooms the pane,
 `q` closes it.
 
 Full reference: `:help handy`.

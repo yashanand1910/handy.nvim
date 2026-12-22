@@ -67,42 +67,51 @@ local function no_conceal_lines(buf)
 	end)
 end
 
-local function scratch(name)
+local function scratch(name, filetype)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_name(buf, name)
-	vim.bo[buf].filetype = "handy"
+	vim.bo[buf].filetype = filetype
 	vim.bo[buf].swapfile = false
+	-- What a wrapped line indents under: list markers, quotes and tool steps
+	vim.bo[buf].formatlistpat = [[^\s*\(\d\+[.)]\|[-*+>]\|󰘦\)\s\+]]
 	return buf
 end
 
 local function ensure_bufs()
 	if not (S.chat_buf and vim.api.nvim_buf_is_valid(S.chat_buf)) then
-		S.chat_buf = scratch("handy://chat")
+		S.chat_buf = scratch("handy://chat", "handy")
 		vim.bo[S.chat_buf].modifiable = false
 		pcall(vim.treesitter.start, S.chat_buf, "markdown")
 		no_conceal_lines(S.chat_buf)
 		M.keys(S.chat_buf)
 	end
 	if not (S.input_buf and vim.api.nvim_buf_is_valid(S.input_buf)) then
-		S.input_buf = scratch("handy://input")
+		-- Its own filetype: markdown renderers set up for the chat leave what you type alone
+		S.input_buf = scratch("handy://input", "handyinput")
 		pcall(vim.treesitter.start, S.input_buf, "markdown")
 		M.keys(S.input_buf)
-		vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "BufEnter", "BufLeave" }, {
-			buffer = S.input_buf,
-			callback = function()
+		vim.api.nvim_buf_attach(S.input_buf, false, {
+			on_lines = function()
 				vim.schedule(M.fit_input)
 			end,
 		})
 	end
 end
 
--- The input grows with its text, up to a third of the screen
+-- The input grows with its text, from 3 rows up to a third of the screen
 function M.fit_input()
 	if not (valid(S.input_win) and valid(S.chat_win)) then
 		return
 	end
 	local h = vim.api.nvim_win_text_height(S.input_win, {}).all
-	vim.api.nvim_win_set_height(S.input_win, math.max(1, math.min(h, math.floor(vim.o.lines / 3))))
+	local height = math.max(3, math.min(h, math.floor(vim.o.lines / 3)))
+	vim.api.nvim_win_set_height(S.input_win, height)
+	-- It all fits: show it from the first line (nvim scrolled before the window grew)
+	if h <= height then
+		vim.api.nvim_win_call(S.input_win, function()
+			vim.fn.winrestview({ topline = 1 })
+		end)
+	end
 end
 
 local function open_windows()
@@ -122,12 +131,27 @@ local function open_windows()
 	for _, win in ipairs({ S.chat_win, S.input_win }) do
 		local wo = vim.wo[win]
 		wo.wrap, wo.linebreak, wo.number, wo.relativenumber = true, true, false, false
-		wo.signcolumn, wo.foldcolumn, wo.winfixwidth, wo.spell = "no", "0", true, false
-		wo.conceallevel = 2
+		-- Wrapped lines stay under their indent or list item, with no marker
+		wo.breakindent, wo.breakindentopt, wo.showbreak = true, "list:-1", "NONE"
+		-- An empty fold column is the margin
+		wo.signcolumn, wo.foldcolumn, wo.foldmethod, wo.foldenable = "no", "1", "manual", false
+		wo.winfixwidth, wo.spell, wo.list = true, false, false
+		vim.api.nvim_win_call(win, function()
+			vim.opt_local.fillchars:append({ eob = " " })
+		end)
 	end
-	vim.wo[S.input_win].winbar = "%#Comment# <CR> send · <C-s> send from insert · <C-c> stop · q close"
+	vim.wo[S.chat_win].conceallevel = 2
+	vim.wo[S.input_win].conceallevel, vim.wo[S.input_win].scrolloff = 0, 0
+	vim.wo[S.input_win].winfixheight, vim.wo[S.input_win].winbar = true, ""
 	M.fit_input()
 	local group = vim.api.nvim_create_augroup("handy_pane", { clear = true })
+	-- Zooming and resizing change how the input's lines wrap
+	vim.api.nvim_create_autocmd({ "VimResized", "WinResized" }, {
+		group = group,
+		callback = function()
+			vim.schedule(M.fit_input)
+		end,
+	})
 	vim.api.nvim_create_autocmd("WinClosed", {
 		group = group,
 		callback = function(ev)
@@ -177,6 +201,11 @@ local function set_lines(first, last, lines)
 	vim.bo[S.chat_buf].modifiable = true
 	vim.api.nvim_buf_set_lines(S.chat_buf, first, last, false, lines)
 	vim.bo[S.chat_buf].modifiable = false
+	-- Markdown renderers redraw on changes to the current buffer only, and you're usually in
+	-- the input
+	if valid(S.chat_win) then
+		vim.api.nvim_exec_autocmds("TextChanged", { buffer = S.chat_buf, modeline = false })
+	end
 end
 
 -- Follow the end while you're at it (or not in the chat); stay put if you scrolled up
@@ -200,6 +229,17 @@ local function split(text)
 	return vim.split(text or "", "\n", { plain = true })
 end
 
+-- s as inline code, so markdown leaves a tool step's ~, * and _ alone
+local function code(s)
+	local longest = 0
+	for run in s:gmatch("`+") do
+		longest = math.max(longest, #run)
+	end
+	local fence = string.rep("`", longest + 1)
+	local pad = (s:sub(1, 1) == "`" or s:sub(-1) == "`") and " " or ""
+	return fence .. pad .. s .. pad .. fence
+end
+
 -- A message's lines: yours as a quote under your name, replies as they are, tool steps as
 -- one dim line each.
 local function message_lines(m, prev)
@@ -217,10 +257,10 @@ local function message_lines(m, prev)
 		if prev == "assistant" then
 			table.insert(out, "")
 		end
-		table.insert(out, "  󰘦 " .. split(m.text)[1])
+		table.insert(out, "  󰘦 " .. code(split(m.text)[1]))
 		dim[#out] = true
 	else
-		if prev == "tool" then
+		if prev == "tool" or prev == "assistant" then
 			table.insert(out, "")
 		end
 		vim.list_extend(out, split(m.text))
@@ -274,7 +314,7 @@ function M.set_live(text, redraw)
 	local lines = {}
 	if S.live ~= "" then
 		lines = split(S.live)
-		if S.last_role == "tool" then
+		if S.last_role == "tool" or S.last_role == "assistant" then
 			table.insert(lines, 1, "")
 		end
 	end
@@ -306,15 +346,6 @@ function M.winbar()
 	local status = a.status or (s.id and "…" or "new chat")
 	local icon = ({ working = "%#DiagnosticWarn#● ", waiting = "%#DiagnosticError#● ", idle = "%#DiagnosticOk#● " })[status]
 		or "%#Comment#○ "
-	local doing = ""
-	if a.status ~= "idle" and a.activity then
-		doing = " · " .. esc(a.activity)
-	elseif a.asks and a.asks ~= "" then
-		doing = " · asks: " .. esc(a.asks)
-	end
-	if a.since and a.since > 0 and a.status ~= "idle" then
-		doing = doing .. " · " .. age(a.since)
-	end
 	local title = (a.title or a.prompt or vim.fn.fnamemodify(s.dir or "", ":t")):gsub("\n", " ")
 	if vim.fn.strchars(title) > 48 then
 		title = vim.fn.strcharpart(title, 0, 47) .. "…"
@@ -323,15 +354,35 @@ function M.winbar()
 	if S.chosen and (a.modelId == S.chosen.id or not s.id) then
 		model = S.chosen.name
 	end
+	local right = model
+		.. ((a.effort and a.effort ~= "") and (" · " .. a.effort) or "")
+		.. (s.machine ~= api.here and (" · " .. s.machine) or "")
+	-- What it's doing gets the room the title and model leave
+	local doing = ""
+	if a.status ~= "idle" and a.activity then
+		doing = a.activity
+	elseif a.asks and a.asks ~= "" then
+		doing = "asks: " .. a.asks
+	end
+	local since = (a.since and a.since > 0 and a.status ~= "idle") and (" · " .. age(a.since)) or ""
+	if doing ~= "" then
+		doing = doing:gsub("\n", " ")
+		local width = vim.fn.strdisplaywidth
+		local room = vim.api.nvim_win_get_width(S.chat_win) - width(title) - width(right) - width(since) - 9
+		if room < 8 then
+			doing = ""
+		elseif width(doing) > room then
+			doing = vim.fn.strcharpart(doing, 0, room - 1) .. "…"
+		end
+		doing = doing ~= "" and " · " .. doing or ""
+	end
 	vim.wo[S.chat_win].winbar = icon
-		.. "%<%#Normal#"
+		.. "%#Normal#"
 		.. esc(title)
 		.. "%#Comment#"
-		.. doing
-		.. "%="
-		.. esc(model)
-		.. ((a.effort and a.effort ~= "") and (" · " .. a.effort) or "")
-		.. (s.machine ~= api.here and (" · " .. esc(s.machine)) or "")
+		.. esc(doing .. since)
+		.. "%=  "
+		.. esc(right)
 		.. " "
 end
 
@@ -443,10 +494,11 @@ function M.open(session)
 		return
 	end
 	M.close()
-	S.session, S.after, S.agent, S.asked, S.live, S.chosen = session, nil, nil, nil, "", nil
-	if session.id then
-		M.last = session
+	if S.session ~= session then
+		S.chosen = nil
 	end
+	S.session, S.after, S.agent, S.asked, S.live = session, nil, nil, nil, ""
+	M.last = session
 	open_windows()
 	add_messages({}, true)
 	M.winbar()
@@ -583,11 +635,15 @@ function M.keys(buf)
 	end
 	if buf == S.input_buf then
 		map("n", "<CR>", M.send, "Send")
-		map("i", "<C-s>", function()
-			vim.cmd("stopinsert")
-			M.send()
-		end, "Send")
 	end
+	map({ "n", "i", "x", "s" }, "<C-s>", function()
+		if vim.fn.mode() == "i" then
+			vim.cmd("stopinsert")
+		elseif vim.fn.mode() ~= "n" then
+			vim.cmd.normal({ args = { "\27" }, bang = true }) -- leave visual or select
+		end
+		M.send()
+	end, "Send")
 	map("n", "<C-c>", M.stop, "Stop the turn")
 	map({ "n", "i" }, "<C-l>", M.zoom, "Zoom the pane (again: back)")
 	map("n", "q", M.close, "Close the chat (the session keeps running)")

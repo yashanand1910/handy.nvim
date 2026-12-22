@@ -3,6 +3,7 @@
 -- window onto them, like the Handy app: the same chats, live, on any machine.
 --
 -- Keys (setup({ keys = true }) sets them; or map the functions yourself):
+--   <leader>as   show or hide the chat pane; what you've typed stays
 --   <leader>aa   open the chat (the last one, else pick one); in visual mode: ask about the selection
 --   <leader>an   new chat where you're editing (visual: about the selection)
 --   <leader>al   every session on every machine
@@ -11,8 +12,8 @@
 --   <leader>ax   stop the turn
 --   <leader>ar   review the last turn's edits (<leader>aR: the whole session's), and undo them
 --
--- In the chat: <CR> (or <C-s> while typing) sends, <C-c> stops, q closes the pane (the
--- session keeps running). :Handy open <id> [machine] opens a session by id (the app's Jump in).
+-- In the chat: <C-s> (any mode) or <CR> (normal mode) sends, <C-c> stops, q closes the pane
+-- (the session keeps running). :Handy open <id> [machine] opens a session by id (the app's Jump in).
 --]]
 
 local api = require("handy.api")
@@ -120,7 +121,7 @@ end
 
 function M.add_file()
 	local file = vim.api.nvim_buf_get_name(0)
-	if file == "" then
+	if file == "" or file:match("^%a+://") then
 		return
 	end
 	with_chat(function()
@@ -175,6 +176,7 @@ local commands = {
 
 -- The keys setup({ keys = true }) maps
 local keys = {
+	{ "n", "<leader>as", function() M.toggle() end, "Handy: toggle the pane" },
 	{ "n", "<leader>aa", function() M.toggle() end, "Handy chat" },
 	{ "v", "<leader>aa", function() M.ask_selection(false) end, "Handy: ask about the selection" },
 	{ "n", "<leader>an", function() M.new() end, "Handy: new chat here" },
