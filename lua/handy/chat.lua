@@ -547,9 +547,9 @@ local function on_state(st)
 		end
 	end
 	S.agent = found or { status = "closed" }
-	-- A window Jump in opened just for this chat goes when the session closes (not if it never
-	-- ran while we watched: someone may be about to resume it), unless it holds unsaved edits
-	if S.session.jump then
+	-- An nvim Jump in started goes when the session it shows closes (not if it never ran while
+	-- we watched: someone may be about to resume it), unless it holds unsaved edits
+	if M.jumped then
 		if found and found.status ~= "closed" then
 			S.session.seen = true
 		elseif S.session.seen then
@@ -647,6 +647,7 @@ function M.open(session)
 		S.chosen = nil
 	end
 	S.session, S.after, S.agent, S.asked, S.live = session, nil, nil, nil, ""
+	M.jumped = M.jumped or session.jump
 	M.last = session
 	open_windows()
 	add_messages({}, true)
