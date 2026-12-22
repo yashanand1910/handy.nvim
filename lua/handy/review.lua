@@ -51,6 +51,9 @@ local function show(i)
 	vim.api.nvim_win_set_buf(R.left, left_buf)
 	keys(left_buf)
 	local label = f.problem and "can't review" or (f.before == vim.NIL or f.before == nil) and "new file" or "before"
+	for _, w in ipairs({ R.left, R.right }) do
+		vim.wo[w][0].winhighlight = "FoldColumn:Normal" -- as in the chat: no bar down the side
+	end
 	vim.wo[R.left].winbar = "%#Comment# " .. label
 	vim.wo[R.right].winbar = string.format(
 		"%%#Normal# %d/%d %s%%#Comment#  ]c change · do undo it · ]f next file · U undo file · q close",

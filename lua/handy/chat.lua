@@ -145,7 +145,9 @@ local function open_windows()
 		wo.wrap, wo.linebreak, wo.number, wo.relativenumber = true, true, false, false
 		-- Wrapped lines stay under their indent or list item, with no marker
 		wo.breakindent, wo.breakindentopt, wo.showbreak = true, "list:-1", "NONE"
-		-- An empty fold column is the margin
+		-- An empty fold column is the margin, painted like the rest (a colour of its own
+		-- shows as a bar, above all with a transparent background)
+		wo.winhighlight = "FoldColumn:Normal"
 		wo.signcolumn, wo.foldcolumn, wo.foldmethod, wo.foldenable = "no", "1", "manual", false
 		wo.winfixwidth, wo.spell, wo.list = true, false, false
 		vim.api.nvim_win_call(win, function()
