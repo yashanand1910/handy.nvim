@@ -93,6 +93,9 @@ In the chat pane:
                (|:Handy| actions). On a run of steps: unfold or fold it.
   <C-c>        Stop the turn.
   <C-l>        Zoom the pane to the full width, and back.
+
+Under 100 columns, whichever of the pane and the code you're in gets the whole
+width: move between them as between any two windows.
   q            Close the pane. The session keeps running.
 
 The same functions are in `require("handy")` to map yourself: toggle(),

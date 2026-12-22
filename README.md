@@ -115,6 +115,10 @@ With `keys = true`:
 | `<leader>ax` | Stop the turn |
 | `<leader>ar` / `<leader>aR` | Review the last turn's / the session's edits |
 
+The pane takes 40% of the screen (at least 60 columns while that leaves half for the code).
+Under 100 columns, on a phone say, whichever of the pane and the code you're in gets the whole
+width: move between them as between any two windows.
+
 In the chat: `<C-s>` sends from any mode (`<CR>` too, from the input in normal mode), `<CR>` in the
 chat or an empty input opens the session's menu (and unfolds steps), `<C-c>` stops, `<C-l>` zooms the pane,
 `q` closes it.

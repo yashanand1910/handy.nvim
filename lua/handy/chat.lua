@@ -108,10 +108,23 @@ local function ensure_bufs()
 	end
 end
 
+-- Below this many columns there's no room for both: whichever of the pane and the code
+-- you're in gets the screen
+local NARROW = 100
+
+local function in_pane()
+	local w = vim.api.nvim_get_current_win()
+	return w == S.chat_win or w == S.input_win
+end
+
 -- The input is as tall as its text: one row when empty, up to the whole column but for a few
 -- rows of chat. The status line above it, when there is one, takes a row of its own.
 function M.fit_input()
 	if not (valid(S.input_win) and valid(S.chat_win)) then
+		return
+	end
+	-- Out of the way on a narrow screen it's a column wide, which would wrap a letter a line
+	if vim.o.columns < NARROW and not in_pane() then
 		return
 	end
 	local h = vim.api.nvim_win_text_height(S.input_win, {}).all
@@ -127,11 +140,59 @@ function M.fit_input()
 	end
 end
 
--- The pane takes 40% of the screen, at least 60 columns while that leaves half for the code
+-- Put back the user's smallest window width, which a narrow screen needs at 0
+local function restore_minwidth()
+	if S.winminwidth then
+		vim.o.winminwidth, S.winminwidth = S.winminwidth, nil
+	end
+end
+
+-- The pane takes 40% of the screen, at least 60 columns while that leaves half for the code. On a narrow one it's all of it while
+-- you're in the pane, and out of the way while you're in the code
 local function fit_width()
 	S.columns = vim.o.columns
 	local width = math.floor(math.max(vim.o.columns * 0.4, math.min(60, vim.o.columns * 0.5)))
-	vim.api.nvim_win_set_width(S.chat_win, S.unzoom and vim.o.columns or width)
+	if vim.o.columns < NARROW then
+		-- 0 lets the side you're not in vanish, rather than leave a column of letters
+		S.winminwidth = S.winminwidth or vim.o.winminwidth
+		vim.o.winminwidth = 0
+		width = in_pane() and vim.o.columns or 0
+	else
+		restore_minwidth()
+		if S.unzoom then
+			width = vim.o.columns
+		end
+	end
+	vim.api.nvim_win_set_width(S.chat_win, width)
+end
+
+local following, to_end -- the chat's place in the transcript, further down
+
+-- Moving between the pane and the code on a narrow screen (a float over them moves neither)
+local function follow_focus()
+	if not (valid(S.chat_win) and vim.o.columns < NARROW) then
+		return
+	end
+	if vim.api.nvim_win_get_tabpage(S.chat_win) ~= vim.api.nvim_get_current_tabpage() then
+		return
+	end
+	if vim.api.nvim_win_get_config(0).relative ~= "" then
+		return
+	end
+	local hidden = vim.api.nvim_win_get_width(S.chat_win) == 0
+	fit_width()
+	if in_pane() then
+		M.fit_input()
+		-- Hidden, the chat lost its place: back to the end if that's where you were
+		if hidden and following() then
+			vim.api.nvim_win_call(S.chat_win, function()
+				vim.cmd("normal! Gzb")
+			end)
+			to_end(true)
+		end
+	else
+		vim.cmd("wincmd =") -- the code windows the pane had squeezed
+	end
 end
 
 -- After the screen changed size (nvim leaves the pane as wide as it was, and lays out other
@@ -187,6 +248,12 @@ local function open_windows()
 			vim.schedule(refit)
 		end,
 	})
+	vim.api.nvim_create_autocmd("WinEnter", {
+		group = group,
+		callback = function()
+			vim.schedule(follow_focus)
+		end,
+	})
 	-- Zooming and resizing change how the input's lines wrap
 	vim.api.nvim_create_autocmd("WinResized", {
 		group = group,
@@ -224,13 +291,14 @@ function M.close()
 			vim.api.nvim_win_close(w, true)
 		end
 	end
+	restore_minwidth()
 	S.chat_win, S.input_win, S.unzoom = nil, nil, nil
 end
 
 -- The pane to the full width of the screen, and back: <C-l> from the code moves into the
--- pane, and <C-l> again in it zooms it
+-- pane, and <C-l> again in it zooms it (on a narrow screen it has the width already)
 function M.zoom()
-	if not valid(S.chat_win) then
+	if not valid(S.chat_win) or vim.o.columns < NARROW then
 		return
 	end
 	local was = S.unzoom
@@ -262,7 +330,7 @@ local function set_lines(first, last, lines)
 end
 
 -- Follow the end while you're at it (or not in the chat); stay put if you scrolled up
-local function following()
+function following()
 	if not valid(S.chat_win) then
 		return false
 	end
@@ -272,7 +340,7 @@ local function following()
 	return vim.api.nvim_win_get_cursor(S.chat_win)[1] >= vim.api.nvim_buf_line_count(S.chat_buf) - 1
 end
 
-local function to_end(follow)
+function to_end(follow)
 	if follow and valid(S.chat_win) then
 		vim.api.nvim_win_set_cursor(S.chat_win, { vim.api.nvim_buf_line_count(S.chat_buf), 0 })
 		-- What hangs below the last line: scroll it into view, once the chat fills the window
