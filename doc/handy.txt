@@ -59,7 +59,8 @@ require("handy").setup({opts})
 :Handy effort               Its effort (low to max), for any model.
 :Handy actions              The session's menu: answer its question, allow or
                             deny, resume after a limit, cancel or resend queued
-                            messages, open its links, close it.
+                            messages, open or remove its links, close
+                            it.
 :Handy usage                Plan limits and tokens, over every machine.
 :Handy stop                 Stop the turn.
 :Handy retry                Resend messages that didn't arrive.

@@ -1,6 +1,6 @@
 --[[ handy/actions.lua
 -- What you can do with the chat's session right now: one menu for what the app has as
--- buttons (answer, allow, resume, the queue, links, close).
+-- buttons (answer, allow, resume, the queue, opening and removing links, close).
 --]]
 
 local api = require("handy.api")
@@ -153,6 +153,15 @@ function M.open()
 				vim.fn.setreg("+", url)
 				vim.notify("handy: copied " .. url)
 			end
+		end)
+	end
+	if #(a.links or {}) > 0 then
+		add("Remove a link…", function()
+			pick.select(a.links, { prompt = "Stop tracking", format_item = link }, function(url)
+				if url then
+					post("/unlink", { ID = s.id, URL = url })
+				end
+			end)
 		end)
 	end
 	if a.status and a.status ~= "closed" then

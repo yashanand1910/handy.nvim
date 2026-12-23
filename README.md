@@ -95,7 +95,7 @@ Other machines are found through this machine's agentd (`/machines`): nothing to
 | `:Handy new` | New chat where you're editing |
 | `:Handy pick` | Every session on every machine |
 | `:Handy model` / `:Handy effort` | Model and effort from the next turn |
-| `:Handy actions` | The session's menu: answer, allow, resume after a limit, the queue, links, close |
+| `:Handy actions` | The session's menu: answer, allow, resume after a limit, the queue, open or remove links, close |
 | `:Handy usage` | Plan limits and tokens, over every machine |
 | `:Handy stop` / `:Handy retry` | Stop the turn / resend what didn't arrive |
 | `:Handy review` / `:Handy review session` / `:Handy undo` | Review the last turn's edits, or the whole session's / undo them |
