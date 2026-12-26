@@ -5,6 +5,7 @@
 --]]
 
 local api = require("handy.api")
+local drafts = require("handy.drafts")
 local status = require("handy.status")
 
 local M = {}
@@ -102,7 +103,10 @@ local function ensure_bufs()
 		M.keys(S.input_buf)
 		vim.api.nvim_buf_attach(S.input_buf, false, {
 			on_lines = function()
-				vim.schedule(M.fit_input)
+				vim.schedule(function()
+					M.fit_input()
+					drafts.changed()
+				end)
 			end,
 		})
 	end
@@ -274,6 +278,7 @@ end
 
 -- Stop following the session and close the pane. The session keeps running in agentd.
 function M.close()
+	drafts.flush()
 	if S.timer then
 		S.timer:stop()
 		S.timer:close()
@@ -723,6 +728,8 @@ local function follow_session()
 		streams.state = api.stream(s.machine, "/events", function(name, data)
 			if active() and name == "state" then
 				on_state(data)
+			elseif active() and name == "drafts" then
+				drafts.receive(s.machine, data)
 			end
 		end, function()
 			if active() then
@@ -731,6 +738,9 @@ local function follow_session()
 		end)
 	end
 	messages()
+	if streams.state then
+		streams.state:kill(15) -- a new chat's, which only listened for its draft
+	end
 	state()
 end
 
@@ -752,11 +762,26 @@ function M.open(session)
 	add_messages({}, true)
 	M.winbar()
 	M.status_line()
+	drafts.use(S.input_buf, session.machine, session.id or ("new:" .. session.machine .. session.dir))
 	if session.id then
 		follow_session()
 	else
 		set_lines(0, -1, { "New chat in " .. vim.fn.fnamemodify(session.dir, ":~"), "" })
 		vim.api.nvim_buf_set_extmark(S.chat_buf, ns, 0, 0, { end_row = 1, hl_group = "Comment" })
+		local streams = S.streams
+		local function listen()
+			if S.streams ~= streams or session.id then
+				return
+			end
+			streams.state = api.stream(session.machine, "/events", function(name, data)
+				if S.streams == streams and name == "drafts" then
+					drafts.receive(session.machine, data)
+				end
+			end, function()
+				vim.defer_fn(listen, 2000)
+			end)
+		end
+		listen()
 	end
 	vim.api.nvim_set_current_win(S.input_win)
 end
@@ -799,6 +824,7 @@ function M.send_text(text, on_fail)
 		end
 		if S.session == s then
 			s.id = data.id
+			drafts.moved(s.id)
 			M.last = s
 			add_messages({}, true)
 			follow_session()

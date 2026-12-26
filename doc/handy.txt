@@ -99,6 +99,8 @@ Under 100 columns, whichever of the pane and the code you're in gets the whole
 width: move between them as between any two windows.
   q            Close the pane. The session keeps running.
 
+What you've typed and not sent is shared with the Handy app, both ways.
+
 The same functions are in `require("handy")` to map yourself: toggle(),
 new(), pick(), model(), effort(), ask_selection(fresh), add_file(),
 add_diagnostics().

@@ -121,7 +121,8 @@ width: move between them as between any two windows.
 
 In the chat: `<C-s>` sends from any mode (`<CR>` too, from the input in normal mode), `<CR>` in the
 chat or an empty input opens the session's menu (and unfolds steps), `<C-c>` stops, `<C-l>` zooms the pane,
-`q` closes it.
+`q` closes it. What you've typed and not sent is shared with the Handy app: carry on there, or
+back here.
 
 Full reference: `:help handy`.
 
